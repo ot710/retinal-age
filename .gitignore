@@ -1,0 +1,8 @@
+from-images/retfound/ukb_data/
+from-images/retfound/finetune_ukb/
+from-images/retfound/finetune_ukb1k/
+from-images/retfound/internal_ukb/
+from-images/retfound/internal_ukb1k/
+__pycache__/
+*.out
+.vscode/settings.json
