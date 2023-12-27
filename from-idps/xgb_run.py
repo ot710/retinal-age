@@ -1,5 +1,4 @@
 ## RUN THIS WITH PYTHON 3.7
-# nice nohup python3.7 xgb_run.py <df> <target_array> <features_array> <outdir>
 
 import sys
 import pandas as pd
@@ -14,7 +13,7 @@ warnings.filterwarnings('ignore')
 
 
 # Preprocess data for xgb
-def xgb_data_prep(df, features, target, test_size, seed):
+def data_prep(df, features, target, test_size, seed):
     # Drop NaNs on target data
     df.dropna(subset=[target], inplace=True)
     print(f'Sample size after removing missing {target} values: {len(df)}')
@@ -91,12 +90,12 @@ def tune_1_param(dtrain, xgb_params, param_name, grid, num_boost_round):
     return best_param
     
 
-def xgb_hyper_tune(dtrain, xgb_params):
+def hyper_tune(dtrain, xgb_params):
     # Tune max_depth and min_child_weight
     gridsearch_params = [
         (max_depth, min_child_weight)
-        for max_depth in range(3,10,2)
-        for min_child_weight in range(1,6,2)
+        for max_depth in range(1,10,2)
+        for min_child_weight in range(0,7,2)
         ]
     tuned_max_depth, tuned_min_child_weight = tune_2_params(
         dtrain, xgb_params, 'max_depth', 'min_child_weight', gridsearch_params, 500
@@ -169,7 +168,7 @@ def xgb_hyper_tune(dtrain, xgb_params):
 
 
 # Train final model on full training set and test it on test set
-def xgb_final_pred(dtrain, dtest, xgb_params, num_boost_round, ytest, target):
+def final_pred(dtrain, dtest, xgb_params, num_boost_round, ytest, feature_names, out_dir):
     print('Training final model')
     xgb_model = xgb.train(
         params=xgb_params,
@@ -183,35 +182,15 @@ def xgb_final_pred(dtrain, dtest, xgb_params, num_boost_round, ytest, target):
     print('\tRMSE =', np.sqrt(metrics.mean_squared_error(ytest, xgb_ypred)))
     print('\tMean absolute percentage error =', metrics.mean_absolute_percentage_error(ytest, xgb_ypred))
     print('\tR2 =', metrics.r2_score(ytest, xgb_ypred))
-    return xgb_ypred
+    # Save metrics as .csv
+    metrics_df = pd.DataFrame({'Model': 'XGBoost',
+                               'Features': feature_names,
+                               'MAE': metrics.mean_absolute_error(ytest, xgb_ypred), 
+                               'R2': metrics.r2_score(ytest, xgb_ypred)})
+    metrics_df.to_csv(f'{out_dir}xgb_{feature_names}_metrics.csv', index=False)
+
+    return xgb_ypred, metrics_df
 
 
-# Global parameters
-test_size = 0.25
-seed = 5
-# Baseline xgb parameters
-xgb_params = {'objective': 'reg:squarederror', # loss function
-              'tree_method': 'gpu_hist', # run on GPU
-              'eta': 0.1, # learning rate
-              'gamma': 0, # min loss reduction required to continue
-              'max_depth': 5, # of a tree, keep within [3,10] range to prevent overfitting
-              'min_child_weight': 1, # min sum of weights in child leaf to continue
-              'subsample': 0.8, # row subsampling to prevent overfitting
-              'colsample_bytree': 0.8 # column subsampling (proportion of columns to use)
-              }
-
-# Loop through striatum iron variables
-xgb_result_table = []
-for target in iron:
-    dtrain, dtest, ytest = xgb_data_prep(df, features, target, test_size, seed)
-    final_xgb_params, final_num_boost_round = xgb_hyper_tune(dtrain, xgb_params)
-    xgb_ypred = xgb_final_pred(dtrain, dtest, final_xgb_params, final_num_boost_round, ytest, target)
-    xgb_result_table.append({'Target': target,
-                             'Features': 'smoking_7_covariates',
-                             'MAE': metrics.mean_absolute_error(ytest, xgb_ypred), 
-                             'R2': metrics.r2_score(ytest, xgb_ypred)})
-    
-## ONE TARGET AT A TIME (NO FOR LOOP)
-## SAVE RESULT TABLE
 ## FEATURE IMPORTANCE PLOT
 ## PERFORMANCE PLOTS
