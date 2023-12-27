@@ -1,5 +1,7 @@
-# nice nohup python3.7 ot_ukb_make_tree.py >> ot_ukb_make_tree.out &
+# nice nohup python3.7 ukb_make_tree.py --target SBP_both --no_left_flip >> ukb_make_tree.out &
+# --target sex, age_center_both, SBP_both
 
+import argparse
 import numpy as np
 import pandas as pd
 import shutil
@@ -12,6 +14,16 @@ from datetime import datetime
 start = datetime.now()
 print(start.strftime('%d/%m/%Y %H:%M:%S'))
 
+# parse arguments
+parser = argparse.ArgumentParser(description='Create data tree for RETFound classification')
+parser.add_argument('--target', type=str, help='Target variable name as in covar file')
+parser.add_argument('--left_flip', action='store_true', help='Flip left eye images')
+parser.add_argument('--no_left_flip', dest='left_flip', action='store_false', help='Do not flip left eye images')
+args = parser.parse_args()
+# print arguments
+print('left_flip =', args.left_flip)
+print('target =', args.target)
+
 ## Create dataset
 # UKB subjects that passed QC
 qc_df = pd.read_csv('/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/qc/zekavat_centercropped_percentile25.txt', sep = '\t', header=None)
@@ -20,24 +32,34 @@ qc_df['instance'] = qc_df[0].apply(lambda x: int(x.split('_')[2]))
 qc_df = qc_df.rename(columns={0: 'directory'})
 print(len(qc_df), 'subjects with fundus image passed QC')
 
-# add sex and age COMPUTE EXACT AGE FROM DATES!
+# add sex, age and sbp
 cov_dir = '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/diseases_cov/2022_11_23_covar_fix_diseases_cov.csv'
-cov_cols = ['eid', 'sex', 'age_center_both']
+cov_cols = ['eid', 'sex', 'age_center_both', 'SBP_both']
 cov = pd.read_csv(cov_dir, usecols=cov_cols)
-cov.dropna(subset=['sex', 'age_center_both'], inplace=True) # drop nans on sex or age
+cov.dropna(subset=[args.target], inplace=True) # drop nans on target
 
-# age class (5 more or less balanced classes)
-cov.loc[cov['age_center_both']<50, 'age_class'] = 1
-cov.loc[(cov['age_center_both']>=50)&(cov['age_center_both']<57), 'age_class'] = 2
-cov.loc[(cov['age_center_both']>=57)&(cov['age_center_both']<62), 'age_class'] = 3
-cov.loc[(cov['age_center_both']>=62)&(cov['age_center_both']<67), 'age_class'] = 4
-cov.loc[cov['age_center_both']>=67, 'age_class'] = 5
+# format target
+if args.target=='age_center_both':
+    # age class (5 more or less balanced classes)
+    cov.loc[cov['age_center_both']<50, 'age_class'] = 1
+    cov.loc[(cov['age_center_both']>=50)&(cov['age_center_both']<57), 'age_class'] = 2
+    cov.loc[(cov['age_center_both']>=57)&(cov['age_center_both']<62), 'age_class'] = 3
+    cov.loc[(cov['age_center_both']>=62)&(cov['age_center_both']<67), 'age_class'] = 4
+    cov.loc[cov['age_center_both']>=67, 'age_class'] = 5
+
+elif args.target=='SBP_both':
+    # sbp class (5 more or less balanced classes)
+    cov.loc[cov['SBP_both']<120, 'sbp_class'] = 1
+    cov.loc[(cov['SBP_both']>=120)&(cov['SBP_both']<130), 'sbp_class'] = 2
+    cov.loc[(cov['SBP_both']>=130)&(cov['SBP_both']<140), 'sbp_class'] = 3
+    cov.loc[(cov['SBP_both']>=140)&(cov['SBP_both']<150), 'sbp_class'] = 4
+    cov.loc[cov['SBP_both']>=150, 'sbp_class'] = 5
 
 # merge qc_df and cov
-df = qc_df.merge(cov, left_on='eid', right_on='eid', how='inner').drop(columns=['age_center_both'])
+df = qc_df.merge(cov, left_on='eid', right_on='eid', how='inner')
 
 
-## Build data tree for RETFound age class prediction
+## Build data tree for RETFound classification
 
 def img_flip_copy(iname, dpath, tpath): # img name, source data and destination tree paths
     if '_21015_' in iname: # left eye images
@@ -63,28 +85,48 @@ def make_cls_tree(cls, cls_name, dpath, tpath):
     # copy images to tree folders (flipping left eye images)
     print('copying', cls_name, 'train data')
     for i in train:
-        img_flip_copy(i, dpath, f'{tpath}train/{cls_name}/')
+        if args.left_flip==True:
+            img_flip_copy(i, dpath, f'{tpath}train/{cls_name}/')
+        else:
+            shutil.copy(dpath+i, f'{tpath}train/{cls_name}/{i}')
     print('done')
     print('copying', cls_name, 'val data')
     for j in val:
-        img_flip_copy(j, dpath, f'{tpath}val/{cls_name}/')
+        if args.left_flip==True:
+            img_flip_copy(j, dpath, f'{tpath}val/{cls_name}/')
+        else:
+            shutil.copy(dpath+j, f'{tpath}val/{cls_name}/{j}')
     print('done')
     print('copying', cls_name, 'test data')
     for k in test:
-        img_flip_copy(k, dpath, f'{tpath}test/{cls_name}/')
+        if args.left_flip==True:
+            img_flip_copy(k, dpath, f'{tpath}test/{cls_name}/')
+        else:
+            shutil.copy(dpath+k, f'{tpath}test/{cls_name}/{k}')
     print('done')
 
 data_path = '/NVME/decrypted/ukbb/fundus/raw/CLRIS_cropped/'
 tree_path = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/ukb_data/'
 
-cls1 = df.loc[df['age_class']==1, 'directory']
-cls2 = df.loc[df['age_class']==2, 'directory']
-cls3 = df.loc[df['age_class']==3, 'directory']
-cls4 = df.loc[df['age_class']==4, 'directory']
-cls5 = df.loc[df['age_class']==5, 'directory']
+if args.target=='age_center_both':
+    cls1 = df.loc[df['age_class']==1, 'directory']
+    cls2 = df.loc[df['age_class']==2, 'directory']
+    cls3 = df.loc[df['age_class']==3, 'directory']
+    cls4 = df.loc[df['age_class']==4, 'directory']
+    cls5 = df.loc[df['age_class']==5, 'directory']
 
-cls_list = [cls1, cls2, cls3, cls4, cls5]
-cls_names = ['a_under50', 'b_50to57', 'c_57to62', 'd_62to67', 'e_67plus']
+    cls_list = [cls1, cls2, cls3, cls4, cls5]
+    cls_names = ['a_under50', 'b_50to57', 'c_57to62', 'd_62to67', 'e_67plus']
+
+elif args.target=='SBP_both':
+    cls1 = df.loc[df['sbp_class']==1, 'directory']
+    cls2 = df.loc[df['sbp_class']==2, 'directory']
+    cls3 = df.loc[df['sbp_class']==3, 'directory']
+    cls4 = df.loc[df['sbp_class']==4, 'directory']
+    cls5 = df.loc[df['sbp_class']==5, 'directory']
+
+    cls_list = [cls1, cls2, cls3, cls4, cls5]
+    cls_names = ['a_under120', 'b_120to130', 'c_130to140', 'd_140to150', 'e_150plus']
 
 # run
 for c in range(len(cls_list)):
