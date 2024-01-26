@@ -3,6 +3,10 @@ from-images/retfound/finetune_ukb/
 from-images/retfound/finetune_ukb1k/
 from-images/retfound/internal_ukb/
 from-images/retfound/internal_ukb1k/
+from-idps/figures/
+from-idps/results/
 __pycache__/
+out/
 *.out
 .vscode/settings.json
+temp.ipynb
