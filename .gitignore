@@ -8,5 +8,5 @@ from-idps/results/
 __pycache__/
 out/
 *.out
-.vscode/settings.json
+.vscode/
 temp.ipynb
