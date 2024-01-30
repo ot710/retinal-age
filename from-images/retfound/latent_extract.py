@@ -1,8 +1,7 @@
 # nice nohup python3.7 latent_extract.py >> latent_extract.out &
 
-import pandas as pd
-import numpy as np
-import os
+import sys
+sys.path.append('/NVME/decrypted/scratch/olga/RETFound_MAE')
 import glob
 import pickle
 import torch
