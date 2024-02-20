@@ -178,7 +178,7 @@ def format_idps(idp, pc_123=False, pc_17=False):
             pcs = run_pca(idps.drop(columns=['eid', 'instance']), n_pcs=17)
             idps = pd.concat([idps[['eid', 'instance']], pcs], axis=1)
 
-    elif idp=='exp_all': # all (123) explicit vascular IDPs
+    elif idp=='exp_123': # all 123 explicit vascular IDPs
         idps = pd.read_csv(cfg.exp_idp_path+cfg.exp_idp_file, index_col=0)
         idps = idps.reset_index().rename(columns={'index':'eid'})
 
@@ -192,7 +192,9 @@ def format_idps(idp, pc_123=False, pc_17=False):
     return idps
 
 def merge_data(target, idps, covar, save_distr, idp_name):
-    df_temp = covar.merge(idps, how='inner', on=['eid', 'instance'])
+    if 'exp' in idp_name: merge_on = 'eid'
+    else: merge_on = ['eid', 'instance']
+    df_temp = covar.merge(idps, how='inner', on=merge_on)
     df = df_temp.merge(target, how='left', on='eid')
 
     if save_distr:
@@ -275,5 +277,7 @@ if __name__ == '__main__':
     run_preproc(idp='ret_age_cls_lvs', pc_123=True, idp_name='ret_age_cls_123pcs')
     run_preproc(idp='ret_pre_lvs', pc_17=True, idp_name='ret_pre_17pcs')
     run_preproc(idp='ret_age_cls_lvs', pc_17=True, idp_name='ret_age_cls_17pcs')
+    run_preproc(idp='exp_123', idp_name='exp_123')
+    run_preproc(idp='exp_17', idp_name='exp_17')
 
     print('\nEND OF SCRIPT')
