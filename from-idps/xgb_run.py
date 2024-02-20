@@ -1,32 +1,34 @@
-## RUN THIS WITH PYTHON 3.7
+# nice nohup python3.7 -u xgb_run.py >> ./out/xgb_run.out &
 
-import sys
+import config as cfg
 import pandas as pd
 import numpy as np
-
-from sklearn.model_selection import train_test_split
+import matplotlib.pyplot as plt
 import xgboost as xgb
+import shap
 from sklearn import metrics
 
 import warnings
 warnings.filterwarnings('ignore')
 
 
-# Preprocess data for xgb
-def data_prep(df, features, target, test_size, seed):
-    # Drop NaNs on target data
-    df.dropna(subset=[target], inplace=True)
-    print(f'Sample size after removing missing {target} values: {len(df)}')
-    # Extract feature and target arrays
-    x, y = df[features], df[target]
-    # Train-test split
-    xtrain, xtest, ytrain, ytest = train_test_split(x, y, test_size=test_size, random_state=seed)
+## Load data
+def load_data(idp_name):
+    print(f'\nLoading {idp_name} data')
+    xtrain = pd.read_csv(f'{cfg.data_path}{idp_name}_xtrain.csv', index_col=0)
+    xtest = pd.read_csv(f'{cfg.data_path}{idp_name}_xtest.csv', index_col=0)
+    ytrain = pd.read_csv(f'{cfg.data_path}{idp_name}_ytrain.csv', index_col=0)
+    ytest = pd.read_csv(f'{cfg.data_path}{idp_name}_ytest.csv', index_col=0)
+    print(f'Loaded {len(xtrain)} training samples and {len(xtest)} test samples')
+
     # Create regression matrices
     dtrain = xgb.DMatrix(xtrain, ytrain, enable_categorical=True)
     dtest = xgb.DMatrix(xtest, ytest, enable_categorical=True)
-    return dtrain, dtest, ytest
 
-# Tune hyperparameters
+    return dtrain, dtest, xtest, ytest
+
+
+## Tune hyperparameters
 def tune_2_params(dtrain, xgb_params, param1_name, param2_name, gridsearch_params, num_boost_round):
     print(f'Tuning {param1_name} and {param2_name}')
     print(f'Gridsearch params: {gridsearch_params}')
@@ -42,7 +44,7 @@ def tune_2_params(dtrain, xgb_params, param1_name, param2_name, gridsearch_param
         cv_results = xgb.cv(
             params=xgb_params,
             dtrain=dtrain,
-            nfold=5,
+            nfold=cfg.xgb_nfold,
             num_boost_round=num_boost_round,
             early_stopping_rounds=20,
             metrics={'mae'},
@@ -74,7 +76,7 @@ def tune_1_param(dtrain, xgb_params, param_name, grid, num_boost_round):
             dtrain,
             num_boost_round=num_boost_round,
             seed=5,
-            nfold=5,
+            nfold=cfg.xgb_nfold,
             metrics={'mae'},
             early_stopping_rounds=20
         )
@@ -90,12 +92,12 @@ def tune_1_param(dtrain, xgb_params, param_name, grid, num_boost_round):
     return best_param
     
 
-def hyper_tune(dtrain, xgb_params):
+def hyper_tune(dtrain, xgb_params=cfg.xgb_base_params):
     # Tune max_depth and min_child_weight
     gridsearch_params = [
         (max_depth, min_child_weight)
-        for max_depth in range(1,10,2)
-        for min_child_weight in range(0,7,2)
+        for max_depth in cfg.xgb_max_depth
+        for min_child_weight in cfg.xgb_min_child_weight
         ]
     tuned_max_depth, tuned_min_child_weight = tune_2_params(
         dtrain, xgb_params, 'max_depth', 'min_child_weight', gridsearch_params, 500
@@ -116,8 +118,8 @@ def hyper_tune(dtrain, xgb_params):
     # Tune subsample and colsample
     gridsearch_params = [
         (subsample, colsample)
-        for subsample in [0.65, 0.75, 0.85, 0.95]
-        for colsample in [0.65, 0.75, 0.85, 0.95]
+        for subsample in cfg.xgb_subsample
+        for colsample in cfg.xgb_colsample
     ]
     tuned_subsample, tuned_colsample = tune_2_params(
         dtrain, xgb_params, 'subsample', 'colsample_bytree', gridsearch_params, 500
@@ -136,17 +138,15 @@ def hyper_tune(dtrain, xgb_params):
     xgb_params['colsample_bytree'] = best_colsample
 
     # Tune alpha
-    grid = [1e-4, 1e-2, 0.1, 1, 10, 100, 200]
     best_alpha = tune_1_param(
-        dtrain, xgb_params, 'alpha', grid, 500
+        dtrain, xgb_params, 'alpha', cfg.xgb_alpha_grid, 500
         )
     # Update xgb_params with best param
     xgb_params['alpha'] = best_alpha
 
     # Tune eta
-    grid = [0.3, 0.1, 0.01, 0.001]
     best_eta = tune_1_param(
-        dtrain, xgb_params, 'eta', grid, 10000
+        dtrain, xgb_params, 'eta', cfg.xgb_eta_grid, 10000
         )
     # Update xgb_params with best param
     xgb_params['eta'] = best_eta
@@ -155,7 +155,7 @@ def hyper_tune(dtrain, xgb_params):
     xgb_cv = xgb.cv(
         params=xgb_params,
         dtrain=dtrain,
-        nfold=5,
+        nfold=cfg.xgb_nfold,
         num_boost_round=10000,
         early_stopping_rounds=50,
         metrics={'mae'},
@@ -167,8 +167,8 @@ def hyper_tune(dtrain, xgb_params):
     return xgb_params, final_num_boost_round
 
 
-# Train final model on full training set and test it on test set
-def final_pred(dtrain, dtest, xgb_params, num_boost_round, ytest, feature_names, out_dir):
+## Train final model on full training set and test it on test set
+def final_pred(dtrain, dtest, xgb_params, num_boost_round, ytest, idp_name, out_path=cfg.out_res_path):
     print('Training final model')
     xgb_model = xgb.train(
         params=xgb_params,
@@ -178,19 +178,52 @@ def final_pred(dtrain, dtest, xgb_params, num_boost_round, ytest, feature_names,
     xgb_ypred = xgb_model.predict(dtest)
     # Print metrics
     print('\tMAE =', metrics.mean_absolute_error(ytest, xgb_ypred))
-    print('\tNaive model MAE =', np.mean(np.abs(np.mean(ytest) - ytest.values)))
     print('\tRMSE =', np.sqrt(metrics.mean_squared_error(ytest, xgb_ypred)))
     print('\tMean absolute percentage error =', metrics.mean_absolute_percentage_error(ytest, xgb_ypred))
     print('\tR2 =', metrics.r2_score(ytest, xgb_ypred))
     # Save metrics as .csv
     metrics_df = pd.DataFrame({'Model': 'XGBoost',
-                               'Features': feature_names,
+                               'Features': idp_name,
                                'MAE': metrics.mean_absolute_error(ytest, xgb_ypred), 
-                               'R2': metrics.r2_score(ytest, xgb_ypred)})
-    metrics_df.to_csv(f'{out_dir}xgb_{feature_names}_metrics.csv', index=False)
+                               'R2': metrics.r2_score(ytest, xgb_ypred)}, index=[0])
+    metrics_df.to_csv(f'{out_path}{idp_name}_xgb_mae_r2.csv', index=False)
+    print(f'Saved {idp_name} results to {out_path}{idp_name}_xgb_mae_r2.csv')
 
-    return xgb_ypred, metrics_df
+    return xgb_model
 
 
-## FEATURE IMPORTANCE PLOT
-## PERFORMANCE PLOTS
+## Feature importance using SHAP method
+def plot_feat_imp(xgb_model, idp_name, xtest, out_path=cfg.out_fig_path):
+    # Built-in gain method
+    xgb.plot_importance(xgb_model, importance_type='gain', xlabel='Gain', show_values=False, max_num_features=20)
+    plt.tight_layout()
+    plt.savefig(f'{out_path}{idp_name}_xgb_feat_imp_gain.pdf')
+    plt.close()
+    # SHAP method
+    explainer = shap.Explainer(xgb_model)
+    shap_values = explainer(xtest)
+    shap.plots.beeswarm(shap_values, max_display=20)
+    plt.tight_layout()
+    plt.savefig(f'{out_path}{idp_name}_xgb_feat_imp_shap.pdf')
+    plt.close()
+    print(f'Saved {idp_name} feature importance plots to {out_path}')
+
+
+## Run
+def run_xgb(idp_name, feature_importance):
+    dtrain, dtest, xtest, ytest = load_data(idp_name)
+    final_xgb_params, final_num_boost_round = hyper_tune(dtrain)
+    xgb_model = final_pred(dtrain, dtest, final_xgb_params, final_num_boost_round, ytest, idp_name)
+    if feature_importance:
+        plot_feat_imp(xgb_model, idp_name, xtest)
+
+
+if __name__ == '__main__':
+    run_xgb('ret_pre_lvs', feature_importance=True)
+    run_xgb('ret_age_cls_lvs', feature_importance=True)
+    run_xgb('ret_pre_123pcs', feature_importance=True)
+    run_xgb('ret_age_cls_123pcs', feature_importance=True)
+    run_xgb('ret_pre_17pcs', feature_importance=True)
+    run_xgb('ret_age_cls_17pcs', feature_importance=True)
+    run_xgb('exp_123', feature_importance=True)
+    run_xgb('exp_17', feature_importance=True)
