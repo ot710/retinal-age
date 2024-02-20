@@ -89,14 +89,17 @@ def encv(xtrain, xtest, ytrain, ytest,
     print('RMSE =', np.sqrt(metrics.mean_squared_error(ytest, ypred)))
     print('Mean absolute percentage error =', metrics.mean_absolute_percentage_error(ytest, ypred))
     
-    return model, mae, r2
+    return model, mae, r2, ytest[cfg.target].values, ypred
 
 
-## Save result table
-def save_results(idp_name, mae, r2, out_path=cfg.out_res_path):
+## Save result table and true age/predicted age as .csv
+def save_results(idp_name, mae, r2, ytest, ypred, out_path=cfg.out_res_path):
     df = pd.DataFrame({'Model': 'ElasticNet', 'Features': idp_name, 'MAE': mae, 'R2': r2}, index=[0])
     df.to_csv(f'{out_path}{idp_name}_encv_mae_r2.csv', index=False)
-    print(f'Saved {idp_name} results to {out_path}{idp_name}_encv_mae_r2.csv')
+    df2 = pd.DataFrame({'true_age': ytest, 'pred_age': ypred})
+    df2.to_csv(f'{out_path}{idp_name}_encv_true_pred.csv', index=False)
+    print(f'Saved {idp_name} results to {out_path}{idp_name}_encv_mae_r2.csv and '
+          f'{out_path}{idp_name}_encv_true_pred.csv')
 
 
 ## Feature importance
@@ -117,8 +120,8 @@ def plot_feat_imp(xtrain, idp_name, model, out_path=cfg.out_fig_path):
 ## Run
 def run_encv(idp_name, impute, feature_importance):
     xtrain, xtest, ytrain, ytest = load_data(idp_name)
-    model, mae, r2 = encv(xtrain, xtest, ytrain, ytest, impute=impute)
-    save_results(idp_name, mae, r2)
+    model, mae, r2, ytest, ypred = encv(xtrain, xtest, ytrain, ytest, impute=impute)
+    save_results(idp_name, mae, r2, ytest, ypred)
     if feature_importance:
         plot_feat_imp(xtrain, idp_name, model)
 

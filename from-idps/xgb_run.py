@@ -187,7 +187,11 @@ def final_pred(dtrain, dtest, xgb_params, num_boost_round, ytest, idp_name, out_
                                'MAE': metrics.mean_absolute_error(ytest, xgb_ypred), 
                                'R2': metrics.r2_score(ytest, xgb_ypred)}, index=[0])
     metrics_df.to_csv(f'{out_path}{idp_name}_xgb_mae_r2.csv', index=False)
-    print(f'Saved {idp_name} results to {out_path}{idp_name}_xgb_mae_r2.csv')
+    # Save true and predicted age as .csv
+    true_pred_df = pd.DataFrame({'true_age': ytest[cfg.target].values, 'pred_age': xgb_ypred})
+    true_pred_df.to_csv(f'{out_path}{idp_name}_xgb_true_pred.csv', index=False)
+    print(f'Saved {idp_name} results to {out_path}{idp_name}_xgb_mae_r2.csv and '
+          f'{out_path}{idp_name}_xgb_true_pred.csv')
 
     return xgb_model
 
