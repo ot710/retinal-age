@@ -7,6 +7,7 @@ import matplotlib.pyplot as plt
 import xgboost as xgb
 import shap
 from sklearn import metrics
+import datetime
 
 import warnings
 warnings.filterwarnings('ignore')
@@ -14,7 +15,7 @@ warnings.filterwarnings('ignore')
 
 ## Load data
 def load_data(idp_name):
-    print(f'\nLoading {idp_name} data')
+    print(f'Loading {idp_name} data')
     xtrain = pd.read_csv(f'{cfg.data_path}{idp_name}_xtrain.csv', index_col=0)
     xtest = pd.read_csv(f'{cfg.data_path}{idp_name}_xtest.csv', index_col=0)
     ytrain = pd.read_csv(f'{cfg.data_path}{idp_name}_ytrain.csv', index_col=0)
@@ -215,11 +216,13 @@ def plot_feat_imp(xgb_model, idp_name, xtest, out_path=cfg.out_fig_path):
 
 ## Run
 def run_xgb(idp_name, feature_importance):
+    print(f'\nStart: {datetime.datetime.now()}')
     dtrain, dtest, xtest, ytest = load_data(idp_name)
     final_xgb_params, final_num_boost_round = hyper_tune(dtrain)
     xgb_model = final_pred(dtrain, dtest, final_xgb_params, final_num_boost_round, ytest, idp_name)
     if feature_importance:
         plot_feat_imp(xgb_model, idp_name, xtest)
+    print(f'End: {datetime.datetime.now()}')
 
 
 if __name__ == '__main__':

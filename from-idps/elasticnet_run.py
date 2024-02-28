@@ -14,6 +14,7 @@ import numpy as np
 from sklearn.linear_model import ElasticNetCV
 from sklearn import metrics
 import matplotlib.pyplot as plt
+import datetime
 
 import warnings
 warnings.filterwarnings('ignore')
@@ -21,7 +22,7 @@ warnings.filterwarnings('ignore')
 
 ## Load data
 def load_data(idp_name):
-    print(f'\nLoading {idp_name} data')
+    print(f'Loading {idp_name} data')
     xtrain = pd.read_csv(f'{cfg.data_path}{idp_name}_xtrain.csv', index_col=0)
     xtest = pd.read_csv(f'{cfg.data_path}{idp_name}_xtest.csv', index_col=0)
     ytrain = pd.read_csv(f'{cfg.data_path}{idp_name}_ytrain.csv', index_col=0)
@@ -119,11 +120,13 @@ def plot_feat_imp(xtrain, idp_name, model, out_path=cfg.out_fig_path):
 
 ## Run
 def run_encv(idp_name, impute, feature_importance):
+    print(f'\nStart: {datetime.datetime.now()}')
     xtrain, xtest, ytrain, ytest = load_data(idp_name)
     model, mae, r2, ytest, ypred = encv(xtrain, xtest, ytrain, ytest, impute=impute)
     save_results(idp_name, mae, r2, ytest, ypred)
     if feature_importance:
         plot_feat_imp(xtrain, idp_name, model)
+    print(f'End: {datetime.datetime.now()}')
 
 
 if __name__ == '__main__':
