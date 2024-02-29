@@ -1,4 +1,4 @@
-# nice nohup python3.7 ot_ukb1k_make_tree.py >> ot_ukb1k_make_tree.out &
+# nice nohup python3.7 -u ukb1k_make_tree.py >> ./out/ukb1k_make_tree.out &
 
 import numpy as np
 import pandas as pd

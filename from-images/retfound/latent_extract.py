@@ -1,4 +1,4 @@
-# nice nohup python3.7 latent_extract.py >> latent_extract.out &
+# nice nohup python3.7 -u latent_extract.py >> ./out/latent_extract.out &
 
 import sys
 sys.path.append('/NVME/decrypted/scratch/olga/RETFound_MAE')

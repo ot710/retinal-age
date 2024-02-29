@@ -1,5 +1,5 @@
-# nice nohup python3.7 ukb_make_tree.py --target SBP_both --no_left_flip >> ukb_make_tree.out &
-# --target sex, age_center_both, SBP_both
+# nice nohup python3.7 -u ukb_make_tree.py --target SBP_both --no_left_flip >> ./out/ukb_make_tree.out &
+# --target can be sex, age_center_both, SBP_both
 
 import argparse
 import numpy as np
