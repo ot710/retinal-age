@@ -120,13 +120,13 @@ def plot_feat_imp(xtrain, idp_name, model, out_path=cfg.out_fig_path):
 
 ## Run
 def run_encv(idp_name, impute, feature_importance):
-    print(f'\nStart: {datetime.datetime.now()}')
+    print(f'\nStart: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}')
     xtrain, xtest, ytrain, ytest = load_data(idp_name)
     model, mae, r2, ytest, ypred = encv(xtrain, xtest, ytrain, ytest, impute=impute)
     save_results(idp_name, mae, r2, ytest, ypred)
     if feature_importance:
         plot_feat_imp(xtrain, idp_name, model)
-    print(f'End: {datetime.datetime.now()}')
+    print(f'End: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}')
 
 
 if __name__ == '__main__':
@@ -138,3 +138,4 @@ if __name__ == '__main__':
     run_encv('ret_age_cls_17pcs', impute=True, feature_importance=True)
     run_encv('exp_123', impute=True, feature_importance=True)
     run_encv('exp_17', impute=True, feature_importance=True)
+    print('END OF SCRIPT\n')

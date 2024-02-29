@@ -216,13 +216,13 @@ def plot_feat_imp(xgb_model, idp_name, xtest, out_path=cfg.out_fig_path):
 
 ## Run
 def run_xgb(idp_name, feature_importance):
-    print(f'\nStart: {datetime.datetime.now()}')
+    print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
     dtrain, dtest, xtest, ytest = load_data(idp_name)
     final_xgb_params, final_num_boost_round = hyper_tune(dtrain)
     xgb_model = final_pred(dtrain, dtest, final_xgb_params, final_num_boost_round, ytest, idp_name)
     if feature_importance:
         plot_feat_imp(xgb_model, idp_name, xtest)
-    print(f'End: {datetime.datetime.now()}')
+    print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
 
 
 if __name__ == '__main__':
@@ -234,3 +234,4 @@ if __name__ == '__main__':
     run_xgb('ret_age_cls_17pcs', feature_importance=True)
     run_xgb('exp_123', feature_importance=True)
     run_xgb('exp_17', feature_importance=True)
+    print('END OF SCRIPT\n')
