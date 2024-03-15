@@ -6,7 +6,19 @@ import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 from scipy.stats import ttest_ind, pearsonr
+import sys
+sys.path.append('/NVME/decrypted/scratch/olga/retinal-age/from-idps/')
+import data_preprocessing as dp
 import datetime
+
+# correspondence between test name and stat name
+stat_nm = {'ttest_ind': 't-value', 
+           'cohend': 'Cohen\'s d', 
+           'pearsonr': 'Pearson\'s r'}
+
+def camelCase(st):
+    cap = ''.join([st[i].upper() if st[i-1]==' ' else st[i] for i in range(len(st))])
+    return cap.replace(' ', '')
 
 def cohend(x1, x2):
     numer = np.mean(x1)-np.mean(x2)
@@ -20,6 +32,25 @@ def pkl2df(pkl_dir):
         d = pickle.load(fp)
         num_cols = len(d[next(iter(d))][0]) # should be 1024 for retfound latents
         df = pd.DataFrame.from_dict({k: v[0] for k, v in d.items()}, orient='index', columns=[f'{i}' for i in range(num_cols)])
+    return df
+
+def exp_df(idp):
+    # Format explicit idps data
+    print(f'Formatting {idp} data')
+    covar = dp.format_covar(only_eid_inst=True)
+    target = dp.format_target()
+    idps = dp.format_idps(idp)
+    df = dp.merge_data(target, idps, covar, save_distr=False, idp_name='exp_123')
+    df = df.drop(columns=['age_00', 'age_01'])
+    df.dropna(subset=['instance'], inplace=True)
+    df['eye'] = '999' # unknown eye
+    df['eid'] = df['eid'].astype(str)
+    df['instance'] = df['instance'].astype(str)
+    df['instance'] = df['instance'].str.split('.').str[0]
+    df['eye'] = df['eye'].astype(str)
+    df.index = df['eid']+'_'+df['eye']+'_'+df['instance']
+    df = df.drop(columns=['eid', 'eye', 'instance'])
+    print('\tdf shape:', df.shape)
     return df
 
 def add_phen_col(df, phen):
@@ -74,10 +105,15 @@ def add_phen_col(df, phen):
 
         # 3 groups
         df.loc[(df['cata']==0) & (df['surg']==0), phen] = 0 # no cataract
-        df.loc[(df['cata']==0) & (df['surg']==1), phen] = 1 # successful surgery
-        df.loc[(df['cata']==1) & (df['surg']==1), phen] = 2 # secondary cataract
+        df.loc[(df['cata']==0) & (df['surg']==1), phen] = 1 # successful surgery (even this is unsure...)
+        df.loc[(df['cata']==1) & (df['surg']==1), phen] = 0 # secondary cataract? 2 if sure, 0 if unsure
         df.loc[(df['cata']==1) & (df['surg']==0), phen] = 2 # untreated cataract
         print(df[phen].value_counts())
+
+        # drop columns
+        df = df.drop(columns=['cata', 'surg', 'eye', 'inst', '5441-0.0', '5441-1.0', '5441-2.0', '5441-3.0', '5324-0.0', '5324-1.0', '5324-2.0', '5324-3.0'])
+    
+    print('df shape:', df.shape)
 
     return df
 
@@ -90,15 +126,29 @@ def lv_compare(df1, df2, lvs, test):
         # independent samples t-test if samples don't perfectly overlap
         tvals = [ttest_ind(df1[lv].values, df2[lv].values, nan_policy='omit')[0] for lv in lvs]
         pvals = [ttest_ind(df1[lv].values, df2[lv].values, nan_policy='omit')[1] for lv in lvs]
-        return tvals, pvals
+        df = pd.DataFrame({'t': tvals, 'p': pvals}, index=lvs)
+        return tvals, pvals, df
     elif test=='cohend':
         ds = [cohend(df1[lv].values, df2[lv].values) for lv in lvs]
-        return ds, None
+        return ds, None, None
     elif test=='pearsonr':
         # df1 and df2 must be matched samples
         corr = [pearsonr(df1[lv].values, df2[lv].values)[0] for lv in lvs]
         pvals = [pearsonr(df1[lv].values, df2[lv].values)[1] for lv in lvs]
-        return corr, pvals
+        df = pd.DataFrame({'r': corr, 'p': pvals}, index=lvs)
+        return corr, pvals, df
+
+def plot_top_lvs(top_n, test, stat_df, df, phen, g1_nm, g2_nm, out_dir, out_nm):
+    if test=='ttest_ind':
+        print(f'Plotting 5 variables that best separate {g1_nm} from {g2_nm}')
+        top_lvs = stat_df.index[np.argsort(np.abs(stat_df.iloc[:,0].values))].values[-top_n:]
+        for i, lv in enumerate(top_lvs):
+            sns.histplot(data=df, x=str(lv), hue=phen, stat='density', common_norm=False, kde=True, alpha=0.6)
+            title = f'{str(lv)}' if 'exp_' in out_nm else f'{out_nm.replace("_", " ")} retfound LV n. {str(lv)}'
+            plt.title(title)
+            plt.tight_layout()
+            plt.savefig(f'{out_dir}{out_nm}_top{(i-5)*(-1)}_{camelCase(g1_nm)}_{camelCase(g2_nm)}_{str(lv)}_kde.pdf')
+            plt.close()
 
 def plot_stat_hist_3_groups(test, g1, g2, g3, stat_ls, p_ls, out_dir, out_nm):
     print(f'Plotting {test} histograms')
@@ -112,30 +162,60 @@ def plot_stat_hist_3_groups(test, g1, g2, g3, stat_ls, p_ls, out_dir, out_nm):
     n_sig2 = len([pval for pval in p_ls[2] if pval<0.05/len(p_ls[2])]) if pvals else None
     label2=f'{g2} vs {g3}, {n_sig2}/1024 signif' if pvals else f'{g2} vs {g3}'
     sns.histplot(stat_ls[2], label=label2, color='tab:green', alpha=0.6)
-    stat_nm = {'ttest_ind': 't-value', 
-               'cohend': 'Cohen\'s d', 
-               'pearsonr': 'Pearson\'s r'}
     plt.xlabel(stat_nm[test])
-    plt.title('RETFound LVs comparison')
+    plt.ylim(0, plt.ylim()[1]+25)
+    title = 'Vascular IDP comparison' if 'exp_' in out_nm else 'RETFound LVs comparison'
+    plt.title(title)
     plt.legend()
     plt.tight_layout()
-    plt.savefig(f'{out_dir}{out_nm}_{stat_nm}_hist.pdf')
+    plt.savefig(f'{out_dir}{out_nm}_{stat_nm[test]}_hist.pdf')
     plt.close()
-    print(f'Saved {out_dir}{out_nm}_{stat_nm}_hist.pdf')
+    print(f'Saved {out_dir}{out_nm}_{stat_nm[test]}_hist.pdf')
 
-def run_comparison(test, lv_fl, phen, g1, g1_nm, g2, g2_nm, g3, g3_nm, out_dir, out_nm):
+
+def run_comparison(test, lv_fl, phen, g1, g1_nm, g2, g2_nm, g3, g3_nm, plot_top_n, out_dir, out_nm):
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-    df = add_phen_col(pkl2df(lv_fl), phen)
+    if 'age_cls' in out_nm: # retfound latents
+        df = add_phen_col(pkl2df(lv_fl), phen)
+    elif 'exp_123' in out_nm: # 123 explicit idps
+        df = add_phen_col(exp_df('exp_123'), phen)
+    elif 'exp_17' in out_nm: # 17 main explicit idps
+        df = add_phen_col(exp_df('exp_17'), phen)
+    df.to_csv(f'{out_dir}data/{out_nm}.csv', index=False)
+    print(f'Data saved to {out_dir}data/{out_nm}.csv')
     lvs = get_lv_list(df, phen)
-    stat0, pvals0 = lv_compare(df[df[phen]==g1], df[df[phen]==g2], lvs, test)
-    stat1, pvals1 = lv_compare(df[df[phen]==g1], df[df[phen]==g3], lvs, test)
-    stat2, pvals2 = lv_compare(df[df[phen]==g2], df[df[phen]==g3], lvs, test)
+    stat0, pvals0, df0 = lv_compare(df[df[phen]==g1], df[df[phen]==g2], lvs, test)
+    df0.to_csv(f'{out_dir}data/{out_nm}_{stat_nm[test]}_{camelCase(g1_nm)}_{camelCase(g2_nm)}.csv')
+    print(f'{g1_nm} vs {g2_nm} |{stat_nm[test]}|')
+    print(f'\tmean +- std: {np.mean(np.abs(stat0)):.2f} +- {np.std(np.abs(stat0)):.2f}')
+    print(f'\tmin: {np.min(stat0):.2f}, max: {np.max(stat0):.2f}')
+    sort0 = df0.index[np.argsort(np.abs(df0.iloc[:,0].values))].values
+    print(f'\ttop 10 LVs: {sort0[-10:]}')
+    stat1, pvals1, df1 = lv_compare(df[df[phen]==g1], df[df[phen]==g3], lvs, test)
+    df1.to_csv(f'{out_dir}data/{out_nm}_{stat_nm[test]}_{camelCase(g1_nm)}_{camelCase(g3_nm)}.csv')
+    print(f'{g1_nm} vs {g3_nm} |{stat_nm[test]}|')
+    print(f'\tmean +- std: {np.mean(np.abs(stat1)):.2f} +- {np.std(np.abs(stat1)):.2f}')
+    print(f'\tmin: {np.min(stat1):.2f}, max: {np.max(stat1):.2f}')
+    sort1 = df1.index[np.argsort(np.abs(df1.iloc[:,0].values))].values
+    print(f'\ttop 10 LVs: {sort1[-10:]}')
+    stat2, pvals2, df2 = lv_compare(df[df[phen]==g2], df[df[phen]==g3], lvs, test)
+    df2.to_csv(f'{out_dir}data/{out_nm}_{stat_nm[test]}_{camelCase(g2_nm)}_{camelCase(g3_nm)}.csv')
+    print(f'{g2_nm} vs {g3_nm} |{stat_nm[test]}|')
+    print(f'\tmean +- std: {np.mean(np.abs(stat2)):.2f} +- {np.std(np.abs(stat2)):.2f}')
+    print(f'\tmin: {np.min(stat2):.2f}, max: {np.max(stat2):.2f}')
+    sort2 = df2.index[np.argsort(np.abs(df2.iloc[:,0].values))].values
+    print(f'\ttop 10 LVs: {sort2[-10:]}')
+    df[phen] = df[phen].map({0: g1_nm, 1: g2_nm, 2: g3_nm})
+    plot_top_lvs(plot_top_n, test, df0, df, phen, g1_nm, g2_nm, out_dir, out_nm)
+    plot_top_lvs(plot_top_n, test, df1, df, phen, g1_nm, g3_nm, out_dir, out_nm)
+    plot_top_lvs(plot_top_n, test, df2, df, phen, g2_nm, g3_nm, out_dir, out_nm)
     plot_stat_hist_3_groups(test, g1_nm, g2_nm, g3_nm,
                             [stat0,stat1,stat2], [pvals0,pvals1,pvals2], out_dir, out_nm)
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '\n')
 
 
 if __name__ == '__main__':
+    # 1024 LVs from fine-tuned RETFound model
     run_comparison(
         test='ttest_ind',
         lv_fl = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_cls_50ep_latent.pkl', 
@@ -143,10 +223,26 @@ if __name__ == '__main__':
         g1 = 0,
         g1_nm = 'no cataract',
         g2 = 1,
-        g2_nm = 'successful surgery',
+        g2_nm = 'surgery',
         g3 = 2,
         g3_nm = 'cataract',
-        out_dir = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/plots/',
-        out_nm = 'cataract_age_cls_LVs'
+        plot_top_n = 5,
+        out_dir = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/plots/cataract/',
+        out_nm = 'cataract_age_cls'
+        )
+    ## 123 explicit IDPs
+    run_comparison(
+        test='ttest_ind',
+        lv_fl = None, 
+        phen = 'cataract',
+        g1 = 0,
+        g1_nm = 'no cataract',
+        g2 = 1,
+        g2_nm = 'surgery',
+        g3 = 2,
+        g3_nm = 'cataract',
+        plot_top_n = 5,
+        out_dir = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/plots/cataract/',
+        out_nm = 'cataract_exp_123'
         )
 
