@@ -88,7 +88,7 @@ def run_pca(df, n_pcs):
     return pcdf
 
 
-def format_covar():
+def format_covar(only_eid_inst=False):
     # Load covar file
     covar = pd.read_csv(cfg.cov_path+cfg.cov_file, index_col='eid', parse_dates=['date_AD'])
     
@@ -96,7 +96,7 @@ def format_covar():
     con_cov = ['PC'+str(i) for i in range(1,cfg.n_pcs+1)] # PCs
     if cfg.inc_eye_cov: con_cov += cfg.eye_cov
     # Categorical
-    cat_cov = ['sex','instance','assessment_centre_both','genotype_measurement_batch']
+    cat_cov = cfg.cat_cov
     # Merge
     covar = covar[con_cov+cat_cov]
     
@@ -114,7 +114,7 @@ def format_covar():
     covar = covar.reset_index()
     print('Covariate data shape:', covar.shape)
 
-    return covar
+    return covar[['eid', 'instance']] if only_eid_inst else covar
 
 def format_target():
     if cfg.target == 'age':
