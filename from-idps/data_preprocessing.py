@@ -116,6 +116,12 @@ def format_covar(only_eid_inst=False):
 
     return covar[['eid', 'instance']] if only_eid_inst else covar
 
+def calc_age(yob, mob, ad):
+    if pd.isna(yob) or pd.isna(mob) or pd.isna(ad):
+        return None
+    dob = pd.Timestamp(year=yob, month=mob, day=1)
+    return (ad - dob) / pd.Timedelta(days=365.25)
+
 def format_target():
     if cfg.target == 'age':
         # 34-0.0: year of birth
@@ -128,20 +134,13 @@ def format_target():
         df['53-0.0'] = pd.to_datetime(df['53-0.0'])
         df['53-1.0'] = pd.to_datetime(df['53-1.0'])
 
-        # Calculate age
-        def calc_age(yob, mob, ad):
-            if pd.isna(yob) or pd.isna(mob) or pd.isna(ad):
-                return None
-            dob = pd.Timestamp(year=yob, month=mob, day=1)
-            return (ad - dob) / pd.Timedelta(days=365.25)
-
-        # Apply function row-wise
+        # Calculate age row-wise
         df['age_00'] = df.apply(lambda row: calc_age(row['34-0.0'], row['52-0.0'], row['53-0.0']), axis=1)
         df['age_01'] = df.apply(lambda row: calc_age(row['34-0.0'], row['52-0.0'], row['53-1.0']), axis=1)
 
-    print('Target data shape:', df.shape)
+        print('Target data shape:', df.shape)
     
-    return df[['eid', 'age_00', 'age_01']]
+        return df[['eid', 'age_00', 'age_01']]
 
 def format_idps(idp, pc_123=False, pc_17=False):
     if idp=='ret_pre_lvs': # LVs from retfound pretrained model
