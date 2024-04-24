@@ -1,10 +1,12 @@
-# nice nohup python3.7 -u data_preprocessing.py >> ./out/data_preprocessing.out &
+# nice nohup python3.7 -u data_preprocessing.py --target --no_covar >> ./out/data_preprocessing.out &
+# --target: age or sex
+# --no_covar: only include target and IDPs, no covariates
 
 '''
 Data preprocessing for retinal age prediction
 - Load and format covariates, target, and IDPs
 - Merge covariates, target, and IDPs
-- Preprocess data (train-test split, rank INT, z-score)
+- Preprocess data (train-test split, rank INT, z-score) REMOVED RANKINT!
 - Save preprocessed data (xtrain, xtest, ytrain, ytest)
 '''
 
@@ -18,9 +20,17 @@ from sklearn.decomposition import PCA
 import scipy.stats as ss
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler, OneHotEncoder
+import datetime
 
 import warnings
 warnings.filterwarnings('ignore')
+
+# Parse arguments
+import argparse
+parser = argparse.ArgumentParser()
+parser.add_argument('--target', type=str, default='age', help='Target variable: age or sex')
+parser.add_argument('--no_covar', action='store_true', help='Include only target and IDPs')
+args = parser.parse_args()
 
 def rank_INT(series, c=3.0/8, stochastic=False):
     """ 
@@ -95,8 +105,10 @@ def format_covar(only_eid_inst=False):
     # Continuous
     con_cov = ['PC'+str(i) for i in range(1,cfg.n_pcs+1)] # PCs
     if cfg.inc_eye_cov: con_cov += cfg.eye_cov
+    if args.target == 'sex': con_cov += ['age_center_both', 'age_center_both_2']
     # Categorical
     cat_cov = cfg.cat_cov
+    if args.target == 'age': cat_cov += ['sex']
     # Merge
     covar = covar[con_cov+cat_cov]
     
@@ -123,7 +135,7 @@ def calc_age(yob, mob, ad):
     return (ad - dob) / pd.Timedelta(days=365.25)
 
 def format_target():
-    if cfg.target == 'age':
+    if args.target == 'age':
         # 34-0.0: year of birth
         # 52-0.0: month of birth
         # 53-0.0, 53-1.0: date of assessment
@@ -141,8 +153,17 @@ def format_target():
         print('Target data shape:', df.shape)
     
         return df[['eid', 'age_00', 'age_01']]
+    
+    elif args.target == 'sex':
+        cols = ['eid', '31-0.0']
+        df = pd.read_csv(cfg.old_ukb_path+cfg.old_ukb_file, usecols=cols)
 
-def format_idps(idp, pc_123=False, pc_17=False):
+        print('Target data shape:', df.shape)
+
+        return df.rename(columns={'31-0.0': 'sex'})
+
+
+def format_idps(idp, pc=None):
     if idp=='ret_pre_lvs': # LVs from retfound pretrained model
         with open(cfg.ret_path+cfg.ret_pre_lvs, 'rb') as fp:
             idps = dict2df(pickle.load(fp))
@@ -153,11 +174,8 @@ def format_idps(idp, pc_123=False, pc_17=False):
         # drop duplicates (same eid and instance) for now, later take mean
         idps = idps.drop_duplicates(subset=['eid','instance'], keep='first')
         # PCA
-        if pc_123:
-            pcs = run_pca(idps.drop(columns=['eid', 'instance']), n_pcs=123)
-            idps = pd.concat([idps[['eid', 'instance']], pcs], axis=1)
-        elif pc_17:
-            pcs = run_pca(idps.drop(columns=['eid', 'instance']), n_pcs=17)
+        if pc is not None:
+            pcs = run_pca(idps.drop(columns=['eid', 'instance']), n_pcs=pc)
             idps = pd.concat([idps[['eid', 'instance']], pcs], axis=1)
     
     elif idp=='ret_age_cls_lvs': # LVs from retfound model fine-tuned for 5 age classes
@@ -170,11 +188,8 @@ def format_idps(idp, pc_123=False, pc_17=False):
         # drop duplicates (same eid and instance) for now, later take mean
         idps = idps.drop_duplicates(subset=['eid','instance'], keep='first')
         # PCA
-        if pc_123:
-            pcs = run_pca(idps.drop(columns=['eid', 'instance']), n_pcs=123)
-            idps = pd.concat([idps[['eid', 'instance']], pcs], axis=1)
-        elif pc_17:
-            pcs = run_pca(idps.drop(columns=['eid', 'instance']), n_pcs=17)
+        if pc is not None:
+            pcs = run_pca(idps.drop(columns=['eid', 'instance']), n_pcs=pc)
             idps = pd.concat([idps[['eid', 'instance']], pcs], axis=1)
 
     elif idp=='exp_123': # all 123 explicit vascular IDPs
@@ -193,35 +208,42 @@ def format_idps(idp, pc_123=False, pc_17=False):
 def merge_data(target, idps, covar, save_distr, idp_name):
     if 'exp' in idp_name: merge_on = 'eid'
     else: merge_on = ['eid', 'instance']
-    df_temp = covar.merge(idps, how='inner', on=merge_on)
-    df = df_temp.merge(target, how='left', on='eid')
+    if covar is None:
+        df = idps.merge(target, how='left', on='eid')
+    else:
+        df_temp = covar.merge(idps, how='inner', on=merge_on)
+        df = df_temp.merge(target, how='left', on='eid')
 
     if save_distr:
         os.makedirs('figures', exist_ok=True)
         df.hist(figsize=(40,40), bins=100)
         plt.tight_layout()
-        plt.savefig(f'figures/{idp_name}_raw_distr.pdf')
+        plt.savefig(f'figures/{idp_name}_tgt_{args.target}_raw_distr.pdf')
         plt.close()
+        print(f'Raw data distribution saved to figures/{idp_name}_tgt_{args.target}_raw_distr.pdf')
     
     print('Merged data shape:', df.shape)
 
     return df
 
 def preproc(df, save_distr, idp_name):
-    # Format target
-    df.loc[df['instance']==0, cfg.target] = df.loc[df['instance']==0, cfg.target+'_00']
-    df.loc[df['instance']==1, cfg.target] = df.loc[df['instance']==1, cfg.target+'_01']
-    df = df.drop(columns=['eid', cfg.target+'_00', cfg.target+'_01'])
+    # Format target if age
+    if args.target == 'age':
+        df.loc[df['instance']==0, args.target] = df.loc[df['instance']==0, args.target+'_00']
+        df.loc[df['instance']==1, args.target] = df.loc[df['instance']==1, args.target+'_01']
+        df = df.drop(columns=['eid', 'instance', args.target+'_00', args.target+'_01'])
+    else:
+        df = df.drop(columns=['eid', 'instance'])
 
     # Drop subjects with missing target
-    df = df.dropna(subset=[cfg.target])
+    df = df.dropna(subset=[args.target])
     print('Data shape after dropping missing target and useless columns:', df.shape)
 
     # Train-test split
-    x, y = df.drop(cfg.target, axis=1), df[[cfg.target]]
+    x, y = df.drop(args.target, axis=1), df[[args.target]]
     xtrain, xtest, ytrain, ytest = train_test_split(x, y, test_size=cfg.test_size, random_state=5)
 
-    # Rank INT and z-score xtrain and xtest (y stays in its unit)
+    # (Rank INT and) z-score xtrain and xtest (y stays in its unit)
     scaler = StandardScaler()
     dataframes = [xtrain, xtest]
     for dataframe in dataframes:
@@ -231,10 +253,10 @@ def preproc(df, save_distr, idp_name):
                     'assessment_centre_both_11021.0', 'assessment_centre_both_11022.0', 
                     'assessment_centre_both_11024.0', 'assessment_centre_both_nan']
         cols=[col for col in dataframe.columns if col not in cat_cols]
-        # INT columns except categorical
-        print(dataframe.info())
-        print('Rank INT continuous variables...')
-        dataframe[cols] = dataframe[cols].apply(rank_INT, axis=0)
+        # # INT columns except categorical
+        # print(dataframe.info())
+        # print('Rank INT continuous variables...')
+        # dataframe[cols] = dataframe[cols].apply(rank_INT, axis=0)
         # Z-score columns except categorical
         print('Z-scoring continuous variables...')
         dataframe[cols] = scaler.fit_transform(dataframe[cols])
@@ -246,8 +268,9 @@ def preproc(df, save_distr, idp_name):
         for d in range(len(dataframes)):
             dataframes[d].hist(figsize=(40,40), bins=100)
             plt.tight_layout()
-            plt.savefig(f'figures/{idp_name}_{d_names[d]}_distr.pdf')
+            plt.savefig(f'figures/{idp_name}_tgt_{args.target}_{d_names[d]}_distr.pdf')
             plt.close()
+            print(f'Preproc data distribution in figures/{idp_name}_tgt_{args.target}_{d_names[d]}_distr.pdf')
 
     return (xtrain, xtest, ytrain, ytest)
 
@@ -255,28 +278,37 @@ def export_data(data, data_names, idp_name):
     for d, d_name in enumerate(data_names):
         data[d].reset_index(drop=True, inplace=True)
         print(d_name, 'shape:', data[d].shape)
-        data[d].to_csv(f'{cfg.data_path}{idp_name}_{d_name}.csv')
-        print(f'Data saved to: {cfg.data_path}{idp_name}_{d_name}.csv')
+        if args.no_covar:
+            file_name = f'{cfg.data_path}{idp_name}_tgt_{args.target}_{d_name}_no_covar.csv'
+        else:
+            file_name = f'{cfg.data_path}{idp_name}_tgt_{args.target}_{d_name}.csv'
+        data[d].to_csv(file_name)
+        print('Data saved to', file_name)
 
-def run_preproc(idp, pc_123=False, pc_17=False, save_raw_distr=False, save_prep_distr=False, idp_name=None):
-    print('\nIDP:', idp, '123 PCs' if pc_123 else '17 PCs' if pc_17 else '')
+def run_preproc(idp, pc=None, save_raw_distr=False, save_prep_distr=False, idp_name=None):
+    print('\nStart time:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+    print(args)
+    print('IDP:', idp, 'PC:', pc)
     print('Save raw data distribution:', save_raw_distr)
     print('Save preprocessed data distribution:', save_prep_distr)
-    covar = format_covar()
+    if args.no_covar:
+        covar = None
+    else:
+        covar = format_covar()
     target = format_target()
-    idps = format_idps(idp, pc_123, pc_17)
+    idps = format_idps(idp, pc)
     df = merge_data(target, idps, covar, save_raw_distr, idp_name)
     xtrain, xtest, ytrain, ytest = preproc(df, save_prep_distr, idp_name)
     export_data([xtrain,xtest,ytrain,ytest], ['xtrain','xtest','ytrain','ytest'], idp_name)
+    print('End time:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
 
 if __name__ == '__main__':
-    run_preproc(idp='ret_pre_lvs', idp_name='ret_pre_lvs')
-    run_preproc(idp='ret_age_cls_lvs', idp_name='ret_age_cls_lvs')
-    run_preproc(idp='ret_pre_lvs', pc_123=True, idp_name='ret_pre_123pcs')
-    run_preproc(idp='ret_age_cls_lvs', pc_123=True, idp_name='ret_age_cls_123pcs')
-    run_preproc(idp='ret_pre_lvs', pc_17=True, idp_name='ret_pre_17pcs')
-    run_preproc(idp='ret_age_cls_lvs', pc_17=True, idp_name='ret_age_cls_17pcs')
-    run_preproc(idp='exp_123', idp_name='exp_123')
-    run_preproc(idp='exp_17', idp_name='exp_17')
-
-    print('\nEND OF SCRIPT')
+    run_preproc(idp='ret_pre_lvs', save_raw_distr=False, idp_name='ret_pre_lvs')
+    # run_preproc(idp='ret_pre_lvs', pc=123, idp_name='ret_pre_123pcs')
+    run_preproc(idp='ret_pre_lvs', pc=30, idp_name='ret_pre_30pcs')
+    # run_preproc(idp='ret_pre_lvs', pc=17, idp_name='ret_pre_17pcs')
+    # run_preproc(idp='ret_age_cls_lvs', idp_name='ret_age_cls_lvs')
+    # run_preproc(idp='ret_age_cls_lvs', pc_123=True, idp_name='ret_age_cls_123pcs')
+    # run_preproc(idp='ret_age_cls_lvs', pc_17=True, idp_name='ret_age_cls_17pcs')
+    # run_preproc(idp='exp_123', idp_name='exp_123')
+    # run_preproc(idp='exp_17', idp_name='exp_17')
