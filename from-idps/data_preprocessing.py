@@ -304,11 +304,11 @@ def run_preproc(idp, pc=None, save_raw_distr=False, save_prep_distr=False, idp_n
 
 if __name__ == '__main__':
     run_preproc(idp='ret_pre_lvs', save_raw_distr=False, idp_name='ret_pre_lvs')
-    # run_preproc(idp='ret_pre_lvs', pc=123, idp_name='ret_pre_123pcs')
+    run_preproc(idp='ret_pre_lvs', pc=123, idp_name='ret_pre_123pcs')
     run_preproc(idp='ret_pre_lvs', pc=30, idp_name='ret_pre_30pcs')
-    # run_preproc(idp='ret_pre_lvs', pc=17, idp_name='ret_pre_17pcs')
-    # run_preproc(idp='ret_age_cls_lvs', idp_name='ret_age_cls_lvs')
-    # run_preproc(idp='ret_age_cls_lvs', pc_123=True, idp_name='ret_age_cls_123pcs')
-    # run_preproc(idp='ret_age_cls_lvs', pc_17=True, idp_name='ret_age_cls_17pcs')
-    # run_preproc(idp='exp_123', idp_name='exp_123')
-    # run_preproc(idp='exp_17', idp_name='exp_17')
+    run_preproc(idp='ret_pre_lvs', pc=17, idp_name='ret_pre_17pcs')
+    run_preproc(idp='ret_age_cls_lvs', idp_name='ret_age_cls_lvs')
+    run_preproc(idp='ret_age_cls_lvs', pc_123=True, idp_name='ret_age_cls_123pcs')
+    run_preproc(idp='ret_age_cls_lvs', pc_17=True, idp_name='ret_age_cls_17pcs')
+    run_preproc(idp='exp_123', idp_name='exp_123')
+    run_preproc(idp='exp_17', idp_name='exp_17')
