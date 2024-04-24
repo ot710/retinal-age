@@ -25,12 +25,10 @@ exp_17_idps = 'mean_angle_taa,mean_angle_tva,tau1_vein,tau1_artery,ratio_AV_DF,e
 
 
 # Covariates
+cat_cov = ['instance','assessment_centre_both','genotype_measurement_batch']
 inc_eye_cov = True # whether to include eye shape variables as covariates
 eye_cov = ['spherical_power_both','spherical_power_both_2','cylindrical_power_both','cylindrical_power_both_2']
 n_pcs = 20 # number of PCs to include as covariates
-
-# Target
-target = 'age'
 
 # Train-test split
 test_size = 0.2
@@ -38,13 +36,22 @@ test_size = 0.2
 
 ## ElasticNetCV parameters
 encv_l1_ratios = [0, .001, .01, .05, .1, .3, .5, .7, .9, .95, .99, .999, 1] # 0=Ridge, 1=Lasso
-encv_alphas = [0, .001, .01, .1, .3, .5, .7, .9, 1]
+encv_alphas = [0, .001, .01, .1, .3, .5, .7, .9, 1] # regularization strength
 # encv_eps=0.001 # length of path (alpha_min / alpha_max)
 # encv_n_alphas = 500 # number of alphas along the regularization path, used for each l1_ratio
 encv_max_iter = 5000
 encv_tol = 0.0001 # tolerance for optimization (stops when dual gap<tol)
 encv_cv = 5 # kfolds
-encv_n_jobs = 8 # number of CPUs
+encv_n_jobs = 16 # number of CPUs
+
+
+## LogisticRegressionCV parameters
+lrcv_cs = [.01, .1, 1, 10, 100] # inverse regularization strength
+lrcv_l1_ratios = [0, .01, .05, .1, .3, .5, .7, .9, .95, .99, 1] # 0=Ridge, 1=Lasso
+lrcv_max_iter = 5000
+lrcv_tol = 0.0001 # tolerance for optimization (stops when dual gap<tol)
+lrcv_cv = 5 # kfolds
+lrcv_n_jobs = 16 # number of CPUs
 
 
 ## XGBoost parameters
