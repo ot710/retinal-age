@@ -1,4 +1,6 @@
-# nice nohup python3.7 -u xgb_run.py >> ./out/xgb_run.out &
+# nice nohup python3.7 -u xgb_run.py --target --no_covar >> ./out/xgb_run.out &
+# --target: age or sex
+# --no_covar: models with only IDPs as features
 
 import config as cfg
 import pandas as pd
@@ -12,14 +14,34 @@ import datetime
 import warnings
 warnings.filterwarnings('ignore')
 
+'''
+Description
+- Load preprocessed xtrain, xtest, ytrain, ytest
+- Tune hyperparameters with grid search
+- Train final model with tuned hyperparameters
+- Save result table and opt. feature importance plot
+'''
+
+## Parse arguments
+import argparse
+parser = argparse.ArgumentParser()
+parser.add_argument('--target', type=str, default='age', help='Target variable: age or sex')
+parser.add_argument('--no_covar', action='store_true', help='Include only target and IDPs')
+args = parser.parse_args()
 
 ## Load data
 def load_data(idp_name):
-    print(f'Loading {idp_name} data')
-    xtrain = pd.read_csv(f'{cfg.data_path}{idp_name}_xtrain.csv', index_col=0)
-    xtest = pd.read_csv(f'{cfg.data_path}{idp_name}_xtest.csv', index_col=0)
-    ytrain = pd.read_csv(f'{cfg.data_path}{idp_name}_ytrain.csv', index_col=0)
-    ytest = pd.read_csv(f'{cfg.data_path}{idp_name}_ytest.csv', index_col=0)
+    print(f'Loading {idp_name} data with target {args.target}')
+    if args.no_covar:
+        xtrain = pd.read_csv(f'{cfg.data_path}{idp_name}_tgt_{args.target}_xtrain_no_covar.csv', index_col=0)
+        xtest = pd.read_csv(f'{cfg.data_path}{idp_name}_tgt_{args.target}_xtest_no_covar.csv', index_col=0)
+        ytrain = pd.read_csv(f'{cfg.data_path}{idp_name}_tgt_{args.target}_ytrain_no_covar.csv', index_col=0)
+        ytest = pd.read_csv(f'{cfg.data_path}{idp_name}_tgt_{args.target}_ytest_no_covar.csv', index_col=0)
+    else:
+        xtrain = pd.read_csv(f'{cfg.data_path}{idp_name}_tgt_{args.target}_xtrain.csv', index_col=0)
+        xtest = pd.read_csv(f'{cfg.data_path}{idp_name}_tgt_{args.target}_xtest.csv', index_col=0)
+        ytrain = pd.read_csv(f'{cfg.data_path}{idp_name}_tgt_{args.target}_ytrain.csv', index_col=0)
+        ytest = pd.read_csv(f'{cfg.data_path}{idp_name}_tgt_{args.target}_ytest.csv', index_col=0)
     print(f'Loaded {len(xtrain)} training samples and {len(xtest)} test samples')
 
     # Create regression matrices
@@ -33,8 +55,10 @@ def load_data(idp_name):
 def tune_2_params(dtrain, xgb_params, param1_name, param2_name, gridsearch_params, num_boost_round):
     print(f'Tuning {param1_name} and {param2_name}')
     print(f'Gridsearch params: {gridsearch_params}')
-    # Define initial best params and MAE
-    min_mae = float('Inf')
+    acc = 'mae' if args.target == 'age' else 'error'
+    print(f'Optimizing for {acc}')
+    # Define initial best params and acc (MAE or error)
+    best_acc = float('Inf')
     best_params = None
     # Tune
     for param1, param2 in gridsearch_params:   
@@ -48,25 +72,27 @@ def tune_2_params(dtrain, xgb_params, param1_name, param2_name, gridsearch_param
             nfold=cfg.xgb_nfold,
             num_boost_round=num_boost_round,
             early_stopping_rounds=20,
-            metrics={'mae'},
+            metrics={acc},
             seed=5
         ) 
-        # Update best MAE
-        mean_mae = cv_results['test-mae-mean'].min()
-        boost_rounds = cv_results['test-mae-mean'].argmin()
+        # Update best acc
+        mean_acc = cv_results['test-'+acc+'-mean'].min()
+        boost_rounds = cv_results['test-'+acc+'-mean'].argmin()
         if boost_rounds > (num_boost_round-10):
             print(f'Used {boost_rounds} rounds, might want to increase num_boost_round')
-        if mean_mae < min_mae:
-            min_mae = mean_mae
+        if mean_acc < best_acc:
+            best_acc = mean_acc
             best_params = (param1, param2)
-    print(f'\tBest params: {param1_name}={best_params[0]}, {param2_name}={best_params[1]}, MAE={min_mae}')
+    print(f'\tBest params: {param1_name}={best_params[0]}, {param2_name}={best_params[1]}, {acc}={best_acc}')
     return best_params[0], best_params[1]
 
 def tune_1_param(dtrain, xgb_params, param_name, grid, num_boost_round):
     print(f'Tuning {param_name}')
     print(f'Grid: {grid}')
+    acc = 'mae' if args.target == 'age' else 'error'
+    print(f'Optimizing for {acc}')
     # Define initial best params and MAE
-    min_mae = float('Inf')
+    best_acc = float('Inf')
     best_param = None
     for param in grid:
         # Update parameter
@@ -78,22 +104,22 @@ def tune_1_param(dtrain, xgb_params, param_name, grid, num_boost_round):
             num_boost_round=num_boost_round,
             seed=5,
             nfold=cfg.xgb_nfold,
-            metrics={'mae'},
+            metrics={acc},
             early_stopping_rounds=20
         )
-        # Update best MAE
-        mean_mae = cv_results['test-mae-mean'].min()
-        boost_rounds = cv_results['test-mae-mean'].argmin()
+        # Update best acc
+        mean_acc = cv_results['test-'+acc+'-mean'].min()
+        boost_rounds = cv_results['test-'+acc+'-mean'].argmin()
         if boost_rounds > (num_boost_round-10):
             print(f'Used {boost_rounds} rounds, might want to increase num_boost_round')
-        if mean_mae < min_mae:
-            min_mae = mean_mae
+        if mean_acc < best_acc:
+            best_acc = mean_acc
             best_param = param
-    print(f'\tBest param: {param_name}={best_param}, MAE={min_mae}')
+    print(f'\tBest param: {param_name}={best_param}, {acc}={best_acc}')
     return best_param
     
 
-def hyper_tune(dtrain, xgb_params=cfg.xgb_base_params):
+def hyper_tune(dtrain, xgb_params):
     # Tune max_depth and min_child_weight
     gridsearch_params = [
         (max_depth, min_child_weight)
@@ -159,7 +185,7 @@ def hyper_tune(dtrain, xgb_params=cfg.xgb_base_params):
         nfold=cfg.xgb_nfold,
         num_boost_round=10000,
         early_stopping_rounds=50,
-        metrics={'mae'},
+        metrics={'mae'} if args.target == 'age' else {'error'},
         seed=5
         )
     
@@ -178,21 +204,37 @@ def final_pred(dtrain, dtest, xgb_params, num_boost_round, ytest, idp_name, out_
         )
     xgb_ypred = xgb_model.predict(dtest)
     # Print metrics
-    print('\tMAE =', metrics.mean_absolute_error(ytest, xgb_ypred))
-    print('\tRMSE =', np.sqrt(metrics.mean_squared_error(ytest, xgb_ypred)))
-    print('\tMean absolute percentage error =', metrics.mean_absolute_percentage_error(ytest, xgb_ypred))
-    print('\tR2 =', metrics.r2_score(ytest, xgb_ypred))
+    if args.target == 'age':
+        print('\tMAE =', metrics.mean_absolute_error(ytest, xgb_ypred))
+        print('\tRMSE =', np.sqrt(metrics.mean_squared_error(ytest, xgb_ypred)))
+        print('\tMean absolute percentage error =', metrics.mean_absolute_percentage_error(ytest, xgb_ypred))
+        print('\tR2 =', metrics.r2_score(ytest, xgb_ypred))
+        metrics_df = pd.DataFrame({'Model': 'XGBoost',
+                                   'Features': idp_name,
+                                   'MAE': metrics.mean_absolute_error(ytest, xgb_ypred), 
+                                   'R2': metrics.r2_score(ytest, xgb_ypred)}, index=[0])
+    else:
+        print('\tError =', metrics.mean_absolute_error(ytest, xgb_ypred))
+        print('\tAccuracy =', metrics.accuracy_score(ytest, np.round(xgb_ypred)))
+        print('\tBalanced accuracy =', metrics.balanced_accuracy_score(ytest, np.round(xgb_ypred)))
+        print('\tF1 score =', metrics.f1_score(ytest, np.round(xgb_ypred)))
+        print('\tAUROC =', metrics.roc_auc_score(ytest, xgb_ypred))
+        metrics_df = pd.DataFrame({'Model': 'XGBoost',
+                                   'Features': idp_name,
+                                   'Error': metrics.mean_absolute_error(ytest, xgb_ypred), 
+                                   'Accuracy': metrics.accuracy_score(ytest, np.round(xgb_ypred)),
+                                   'Balanced_accuracy': metrics.balanced_accuracy_score(ytest, np.round(xgb_ypred)),
+                                   'F1_score': metrics.f1_score(ytest, np.round(xgb_ypred)),
+                                   'AUROC': metrics.roc_auc_score(ytest, xgb_ypred)}, index=[0])
+
     # Save metrics as .csv
-    metrics_df = pd.DataFrame({'Model': 'XGBoost',
-                               'Features': idp_name,
-                               'MAE': metrics.mean_absolute_error(ytest, xgb_ypred), 
-                               'R2': metrics.r2_score(ytest, xgb_ypred)}, index=[0])
-    metrics_df.to_csv(f'{out_path}{idp_name}_xgb_mae_r2.csv', index=False)
+    metrics_df.to_csv(f'{out_path}{idp_name}_tgt_{args.target}_xgb_metrics.csv', index=False)
     # Save true and predicted age as .csv
-    true_pred_df = pd.DataFrame({'true_age': ytest[cfg.target].values, 'pred_age': xgb_ypred})
-    true_pred_df.to_csv(f'{out_path}{idp_name}_xgb_true_pred.csv', index=False)
-    print(f'Saved {idp_name} results to {out_path}{idp_name}_xgb_mae_r2.csv and '
-          f'{out_path}{idp_name}_xgb_true_pred.csv')
+    true_pred_df = pd.DataFrame({'true_'+args.target: ytest[args.target].values, 
+                                 'pred_'+args.target: xgb_ypred})
+    true_pred_df.to_csv(f'{out_path}{idp_name}_tgt_{args.target}_xgb_true_pred.csv', index=False)
+    print(f'Saved {idp_name} results to {out_path}{idp_name}_tgt_{args.target}_xgb_metrics.csv and '
+          f'{out_path}{idp_name}_tgt_{args.target}_xgb_true_pred.csv')
 
     return xgb_model
 
@@ -202,14 +244,14 @@ def plot_feat_imp(xgb_model, idp_name, xtest, out_path=cfg.out_fig_path):
     # Built-in gain method
     xgb.plot_importance(xgb_model, importance_type='gain', xlabel='Gain', show_values=False, max_num_features=20)
     plt.tight_layout()
-    plt.savefig(f'{out_path}{idp_name}_xgb_feat_imp_gain.pdf')
+    plt.savefig(f'{out_path}{idp_name}_tgt_{args.target}_xgb_feat_imp_gain.pdf')
     plt.close()
     # SHAP method
     explainer = shap.Explainer(xgb_model)
     shap_values = explainer(xtest)
     shap.plots.beeswarm(shap_values, max_display=20)
     plt.tight_layout()
-    plt.savefig(f'{out_path}{idp_name}_xgb_feat_imp_shap.pdf')
+    plt.savefig(f'{out_path}{idp_name}_tgt_{args.target}_xgb_feat_imp_shap.pdf')
     plt.close()
     print(f'Saved {idp_name} feature importance plots to {out_path}')
 
@@ -218,7 +260,8 @@ def plot_feat_imp(xgb_model, idp_name, xtest, out_path=cfg.out_fig_path):
 def run_xgb(idp_name, feature_importance):
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
     dtrain, dtest, xtest, ytest = load_data(idp_name)
-    final_xgb_params, final_num_boost_round = hyper_tune(dtrain)
+    xgb_params = cfg.xgb_base_params_con_tgt if args.target == 'age' else cfg.xgb_base_params_bin_tgt
+    final_xgb_params, final_num_boost_round = hyper_tune(dtrain, xgb_params)
     xgb_model = final_pred(dtrain, dtest, final_xgb_params, final_num_boost_round, ytest, idp_name)
     if feature_importance:
         plot_feat_imp(xgb_model, idp_name, xtest)
@@ -227,11 +270,12 @@ def run_xgb(idp_name, feature_importance):
 
 if __name__ == '__main__':
     run_xgb('ret_pre_lvs', feature_importance=True)
-    run_xgb('ret_age_cls_lvs', feature_importance=True)
-    run_xgb('ret_pre_123pcs', feature_importance=True)
-    run_xgb('ret_age_cls_123pcs', feature_importance=True)
-    run_xgb('ret_pre_17pcs', feature_importance=True)
-    run_xgb('ret_age_cls_17pcs', feature_importance=True)
-    run_xgb('exp_123', feature_importance=True)
-    run_xgb('exp_17', feature_importance=True)
+    # run_xgb('ret_pre_123pcs', feature_importance=True)
+    run_xgb('ret_pre_30pcs', feature_importance=True)
+    # run_xgb('ret_pre_17pcs', feature_importance=True)
+    # run_xgb('ret_age_cls_lvs', feature_importance=True)
+    # run_xgb('ret_age_cls_123pcs', feature_importance=True)
+    # run_xgb('ret_age_cls_17pcs', feature_importance=True)
+    # run_xgb('exp_123', feature_importance=True)
+    # run_xgb('exp_17', feature_importance=True)
     print('END OF SCRIPT\n')
