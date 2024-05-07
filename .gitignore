@@ -3,6 +3,7 @@ from-images/retfound/finetune_ukb/
 from-images/retfound/finetune_ukb1k/
 from-images/retfound/internal_ukb/
 from-images/retfound/internal_ukb1k/
+from-images/cnn/saved_models/
 from-idps/figures/
 from-idps/results/
 __pycache__/
