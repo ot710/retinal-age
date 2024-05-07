@@ -1,5 +1,5 @@
 # nice nohup python3.7 -u elasticnet_run.py --target --no_covar >> ./out/elasticnet_run.out &
-# --target: age or sex
+# --target: age, sex, VD_orig_artery, tau1_artery
 # --no_covar: models with only IDPs as features
 
 '''
@@ -24,13 +24,13 @@ warnings.filterwarnings('ignore')
 # Parse arguments
 import argparse
 parser = argparse.ArgumentParser()
-parser.add_argument('--target', type=str, default='age', help='Target variable: age or sex')
+parser.add_argument('--target', type=str, default='age', help='Target variable: age, sex, VD_orig_artery, tau1_artery')
 parser.add_argument('--no_covar', action='store_true', help='Include only target and IDPs')
 args = parser.parse_args()
 
 ## Load data
 def load_data(idp_name):
-    print(f'Loading {idp_name} data')
+    print(f'Loading {idp_name} data with target {args.target}')
     if args.no_covar:
         xtrain = pd.read_csv(f'{cfg.data_path}{idp_name}_tgt_{args.target}_xtrain_no_covar.csv', index_col=0)
         xtest = pd.read_csv(f'{cfg.data_path}{idp_name}_tgt_{args.target}_xtest_no_covar.csv', index_col=0)
@@ -110,10 +110,10 @@ def encv(idp_name, xtrain, xtest, ytrain, ytest,
 
     # Save result table and true/predicted target as .csv
     df = pd.DataFrame({'Model': 'ElasticNet', 'Features': idp_name, 'MAE': mae, 'R2': r2}, index=[0])
-    df.to_csv(f'{out_path}{idp_name}_tgt_{args.target}_encv_mae_r2.csv', index=False)
+    df.to_csv(f'{out_path}{idp_name}_tgt_{args.target}_encv_metrics.csv', index=False)
     df2 = pd.DataFrame({'true_'+args.target: ytest[args.target], 'pred_'+args.target: ypred})
     df2.to_csv(f'{out_path}{idp_name}_tgt_{args.target}_encv_true_pred.csv', index=False)
-    print(f'Saved {idp_name} results to {out_path}{idp_name}_tgt_{args.target}_encv_mae_r2.csv and '
+    print(f'Saved {idp_name} results to {out_path}{idp_name}_tgt_{args.target}_encv_metrics.csv and '
           f'{out_path}{idp_name}_tgt_{args.target}_encv_true_pred.csv')
     
     return model, 'encv'
@@ -145,18 +145,33 @@ def lrcv(idp_name, xtrain, xtest, ytrain, ytest,
 
     # Evaluate
     print('Evaluating model')
+    auroc = metrics.roc_auc_score(ytest, ypred)
     acc = metrics.accuracy_score(ytest, ypred)
     f1 = metrics.f1_score(ytest, ypred)
+    print('AUROC =', auroc)
     print('Accuracy =', acc)
     print('F1 =', f1)
     print('Naive model accuracy =', np.mean(ytest[args.target] == np.argmax(np.bincount(ytest[args.target]))))
 
+    # Plot ROC curve
+    fig = plt.figure(figsize=(4,4))
+    fpr, tpr, _ = metrics.roc_curve(ytest, ypred)
+    plt.plot(fpr, tpr)
+    plt.plot([0, 1], [0, 1], 'k--')
+    plt.xlabel('False positive rate')
+    plt.ylabel('True positive rate')
+    plt.title('ROC curve')
+    plt.tight_layout()
+    plt.savefig(f'{cfg.out_fig_path}{idp_name}_tgt_{args.target}_lrcv_roc_curve.pdf')
+    plt.close(fig)
+    print(f'Saved ROC curve to {cfg.out_fig_path}{idp_name}_tgt_{args.target}_lrcv_roc_curve.pdf')
+
     # Save result table and true/predicted target as .csv
-    df = pd.DataFrame({'Model': 'LogisticRegression', 'Features': idp_name, 'Accuracy': acc, 'F1': f1}, index=[0])
-    df.to_csv(f'{out_path}{idp_name}_tgt_{args.target}_lrcv_acc_f1.csv', index=False)
+    df = pd.DataFrame({'Model': 'LogisticRegression', 'Features': idp_name, 'AUROC': auroc, 'Accuracy': acc, 'F1': f1}, index=[0])
+    df.to_csv(f'{out_path}{idp_name}_tgt_{args.target}_lrcv_metrics.csv', index=False)
     df2 = pd.DataFrame({'true_'+args.target: ytest[args.target], 'pred_'+args.target: ypred})
     df2.to_csv(f'{out_path}{idp_name}_tgt_{args.target}_lrcv_true_pred.csv', index=False)
-    print(f'Saved {idp_name} results to {out_path}{idp_name}_tgt_{args.target}_lrcv_acc_f1.csv and '
+    print(f'Saved {idp_name} results to {out_path}{idp_name}_tgt_{args.target}_lrcv_metrics.csv and '
           f'{out_path}{idp_name}_tgt_{args.target}_lrcv_true_pred.csv')
 
     return model, 'lrcv'
@@ -164,7 +179,7 @@ def lrcv(idp_name, xtrain, xtest, ytrain, ytest,
 
 ## Feature importance
 def plot_feat_imp(xtrain, idp_name, model, model_name, out_path=cfg.out_fig_path):
-    fig = plt.figure(figsize=(len(xtrain.columns)/8,5))
+    fig = plt.figure(figsize=(len(xtrain.columns)/6,4))
     coef = model.coef_ if model_name == 'encv' else model.coef_[0]
     plt.bar(xtrain.columns, coef)
     plt.title('Feature importance')
@@ -180,16 +195,16 @@ def plot_feat_imp(xtrain, idp_name, model, model_name, out_path=cfg.out_fig_path
 
 ## Run
 def run_encv(idp_name, impute, feature_importance):
-    print('\nStart time:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+    print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
     xtrain_raw, xtest_raw, ytrain_raw, ytest_raw = load_data(idp_name)
     xtrain, xtest, ytrain, ytest = handle_nans(xtrain_raw, xtest_raw, ytrain_raw, ytest_raw, impute=impute)
-    if args.target in ['age']: # can add other continuous targets
+    if args.target in ['age', 'VD_orig_artery', 'tau1_artery']: # can add other continuous targets
         model, model_name = encv(idp_name, xtrain, xtest, ytrain, ytest)
     elif args.target in ['sex']: # can add other binary targets
         model, model_name = lrcv(idp_name, xtrain, xtest, ytrain, ytest)
     if feature_importance:
         plot_feat_imp(xtrain, idp_name, model, model_name)
-    print('End time:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+    print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
 
 
 if __name__ == '__main__':

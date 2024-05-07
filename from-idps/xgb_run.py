@@ -1,5 +1,5 @@
 # nice nohup python3.7 -u xgb_run.py --target --no_covar >> ./out/xgb_run.out &
-# --target: age or sex
+# --target: age, sex, VD_orig_artery, tau1_artery
 # --no_covar: models with only IDPs as features
 
 import config as cfg
@@ -25,7 +25,7 @@ Description
 ## Parse arguments
 import argparse
 parser = argparse.ArgumentParser()
-parser.add_argument('--target', type=str, default='age', help='Target variable: age or sex')
+parser.add_argument('--target', type=str, default='age', help='Target variable: age, sex, VD_orig_artery, tau1_artery')
 parser.add_argument('--no_covar', action='store_true', help='Include only target and IDPs')
 args = parser.parse_args()
 
@@ -55,7 +55,7 @@ def load_data(idp_name):
 def tune_2_params(dtrain, xgb_params, param1_name, param2_name, gridsearch_params, num_boost_round):
     print(f'Tuning {param1_name} and {param2_name}')
     print(f'Gridsearch params: {gridsearch_params}')
-    acc = 'mae' if args.target == 'age' else 'error'
+    acc = 'error' if args.target == 'sex' else 'mae'
     print(f'Optimizing for {acc}')
     # Define initial best params and acc (MAE or error)
     best_acc = float('Inf')
@@ -89,7 +89,7 @@ def tune_2_params(dtrain, xgb_params, param1_name, param2_name, gridsearch_param
 def tune_1_param(dtrain, xgb_params, param_name, grid, num_boost_round):
     print(f'Tuning {param_name}')
     print(f'Grid: {grid}')
-    acc = 'mae' if args.target == 'age' else 'error'
+    acc = 'error' if args.target == 'sex' else 'mae'
     print(f'Optimizing for {acc}')
     # Define initial best params and MAE
     best_acc = float('Inf')
@@ -185,7 +185,7 @@ def hyper_tune(dtrain, xgb_params):
         nfold=cfg.xgb_nfold,
         num_boost_round=10000,
         early_stopping_rounds=50,
-        metrics={'mae'} if args.target == 'age' else {'error'},
+        metrics={'error'} if args.target == 'sex' else {'mae'},
         seed=5
         )
     
@@ -204,16 +204,7 @@ def final_pred(dtrain, dtest, xgb_params, num_boost_round, ytest, idp_name, out_
         )
     xgb_ypred = xgb_model.predict(dtest)
     # Print metrics
-    if args.target == 'age':
-        print('\tMAE =', metrics.mean_absolute_error(ytest, xgb_ypred))
-        print('\tRMSE =', np.sqrt(metrics.mean_squared_error(ytest, xgb_ypred)))
-        print('\tMean absolute percentage error =', metrics.mean_absolute_percentage_error(ytest, xgb_ypred))
-        print('\tR2 =', metrics.r2_score(ytest, xgb_ypred))
-        metrics_df = pd.DataFrame({'Model': 'XGBoost',
-                                   'Features': idp_name,
-                                   'MAE': metrics.mean_absolute_error(ytest, xgb_ypred), 
-                                   'R2': metrics.r2_score(ytest, xgb_ypred)}, index=[0])
-    else:
+    if args.target == 'sex':
         print('\tError =', metrics.mean_absolute_error(ytest, xgb_ypred))
         print('\tAccuracy =', metrics.accuracy_score(ytest, np.round(xgb_ypred)))
         print('\tBalanced accuracy =', metrics.balanced_accuracy_score(ytest, np.round(xgb_ypred)))
@@ -226,7 +217,15 @@ def final_pred(dtrain, dtest, xgb_params, num_boost_round, ytest, idp_name, out_
                                    'Balanced_accuracy': metrics.balanced_accuracy_score(ytest, np.round(xgb_ypred)),
                                    'F1_score': metrics.f1_score(ytest, np.round(xgb_ypred)),
                                    'AUROC': metrics.roc_auc_score(ytest, xgb_ypred)}, index=[0])
-
+    else:
+        print('\tMAE =', metrics.mean_absolute_error(ytest, xgb_ypred))
+        print('\tRMSE =', np.sqrt(metrics.mean_squared_error(ytest, xgb_ypred)))
+        print('\tMean absolute percentage error =', metrics.mean_absolute_percentage_error(ytest, xgb_ypred))
+        print('\tR2 =', metrics.r2_score(ytest, xgb_ypred))
+        metrics_df = pd.DataFrame({'Model': 'XGBoost',
+                                   'Features': idp_name,
+                                   'MAE': metrics.mean_absolute_error(ytest, xgb_ypred), 
+                                   'R2': metrics.r2_score(ytest, xgb_ypred)}, index=[0])
     # Save metrics as .csv
     metrics_df.to_csv(f'{out_path}{idp_name}_tgt_{args.target}_xgb_metrics.csv', index=False)
     # Save true and predicted age as .csv
@@ -260,7 +259,7 @@ def plot_feat_imp(xgb_model, idp_name, xtest, out_path=cfg.out_fig_path):
 def run_xgb(idp_name, feature_importance):
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
     dtrain, dtest, xtest, ytest = load_data(idp_name)
-    xgb_params = cfg.xgb_base_params_con_tgt if args.target == 'age' else cfg.xgb_base_params_bin_tgt
+    xgb_params = cfg.xgb_base_params_bin_tgt if args.target == 'sex' else cfg.xgb_base_params_con_tgt
     final_xgb_params, final_num_boost_round = hyper_tune(dtrain, xgb_params)
     xgb_model = final_pred(dtrain, dtest, final_xgb_params, final_num_boost_round, ytest, idp_name)
     if feature_importance:
@@ -271,11 +270,10 @@ def run_xgb(idp_name, feature_importance):
 if __name__ == '__main__':
     run_xgb('ret_pre_lvs', feature_importance=True)
     # run_xgb('ret_pre_123pcs', feature_importance=True)
-    run_xgb('ret_pre_30pcs', feature_importance=True)
+    # run_xgb('ret_pre_30pcs', feature_importance=True)
     # run_xgb('ret_pre_17pcs', feature_importance=True)
     # run_xgb('ret_age_cls_lvs', feature_importance=True)
     # run_xgb('ret_age_cls_123pcs', feature_importance=True)
     # run_xgb('ret_age_cls_17pcs', feature_importance=True)
     # run_xgb('exp_123', feature_importance=True)
     # run_xgb('exp_17', feature_importance=True)
-    print('END OF SCRIPT\n')
