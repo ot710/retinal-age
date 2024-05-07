@@ -55,15 +55,26 @@ lrcv_n_jobs = 16 # number of CPUs
 
 
 ## XGBoost parameters
-xgb_base_params = {'objective': 'reg:squarederror', # loss function, try 'reg:absoluteerror' and compare
-                   'tree_method': 'gpu_hist', # run on GPU
-                   'eta': 0.1, # learning rate
-                   'gamma': 0, # min loss reduction required to continue
-                   'max_depth': 6, # of a tree, keep within [3,10] range to prevent overfitting
-                   'min_child_weight': 1, # min sum of weights in child leaf to continue
-                   'subsample': 0.8, # row subsampling to prevent overfitting
-                   'colsample_bytree': 0.8 # column subsampling (proportion of columns to use)
-                   }
+# with continous target (e.g. age)
+xgb_base_params_con_tgt = {'objective': 'reg:squarederror', # loss function, try 'reg:absoluteerror' and compare
+                           'tree_method': 'gpu_hist', # run on GPU
+                           'eta': 0.1, # learning rate
+                           'gamma': 0, # min loss reduction required to continue
+                           'max_depth': 6, # of a tree, keep within [3,10] range to prevent overfitting
+                           'min_child_weight': 1, # min sum of weights in child leaf to continue
+                           'subsample': 0.8, # row subsampling to prevent overfitting
+                           'colsample_bytree': 0.8 # column subsampling (proportion of columns to use)
+                           }
+# with binary target (e.g sex)
+xgb_base_params_bin_tgt = {'objective': 'binary:logistic', # loss function
+                           'tree_method': 'gpu_hist', # run on GPU
+                           'eta': 0.1, # learning rate
+                           'gamma': 0, # min loss reduction required to continue
+                           'max_depth': 6, # of a tree, keep within [3,10] range to prevent overfitting
+                           'min_child_weight': 1, # min sum of weights in child leaf to continue
+                           'subsample': 0.8, # row subsampling to prevent overfitting
+                           'colsample_bytree': 0.8 # column subsampling (proportion of columns to use)
+                           }
 xgb_nfold = 5 # number of folds for cross-validation
 # Tuning grids
 xgb_max_depth = range(3,8,2) # range(1,10,2)
