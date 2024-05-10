@@ -1,5 +1,5 @@
 # nice nohup python3.7 -u elasticnet_run.py --target --no_covar >> ./out/elasticnet_run.out &
-# --target: age, sex, VD_orig_artery, tau1_artery
+# --target: age, sex, VD_orig_artery, tau1_artery, etc.
 # --no_covar: models with only IDPs as features
 
 '''
@@ -24,7 +24,7 @@ warnings.filterwarnings('ignore')
 # Parse arguments
 import argparse
 parser = argparse.ArgumentParser()
-parser.add_argument('--target', type=str, default='age', help='Target variable: age, sex, VD_orig_artery, tau1_artery')
+parser.add_argument('--target', type=str, default='age', help='Target variable: age, sex, VD_orig_artery, tau1_artery, etc.')
 parser.add_argument('--no_covar', action='store_true', help='Include only target and IDPs')
 args = parser.parse_args()
 
@@ -198,10 +198,10 @@ def run_encv(idp_name, impute, feature_importance):
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
     xtrain_raw, xtest_raw, ytrain_raw, ytest_raw = load_data(idp_name)
     xtrain, xtest, ytrain, ytest = handle_nans(xtrain_raw, xtest_raw, ytrain_raw, ytest_raw, impute=impute)
-    if args.target in ['age', 'VD_orig_artery', 'tau1_artery']: # can add other continuous targets
-        model, model_name = encv(idp_name, xtrain, xtest, ytrain, ytest)
-    elif args.target in ['sex']: # can add other binary targets
+    if args.target in ['sex']: # can add other binary targets
         model, model_name = lrcv(idp_name, xtrain, xtest, ytrain, ytest)
+    else: # continuous target
+        model, model_name = encv(idp_name, xtrain, xtest, ytrain, ytest)
     if feature_importance:
         plot_feat_imp(xtrain, idp_name, model, model_name)
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
@@ -209,11 +209,11 @@ def run_encv(idp_name, impute, feature_importance):
 
 if __name__ == '__main__':
     run_encv('ret_pre_lvs', impute=True, feature_importance=False)
-    run_encv('ret_pre_123pcs', impute=True, feature_importance=True)
-    run_encv('ret_pre_30pcs', impute=True, feature_importance=True)
-    run_encv('ret_pre_17pcs', impute=True, feature_importance=True)
-    run_encv('ret_age_cls_lvs', impute=True, feature_importance=False)
-    run_encv('ret_age_cls_123pcs', impute=True, feature_importance=True)
-    run_encv('ret_age_cls_17pcs', impute=True, feature_importance=True)
-    run_encv('exp_123', impute=True, feature_importance=True)
-    run_encv('exp_17', impute=True, feature_importance=True)
+    # run_encv('ret_pre_123pcs', impute=True, feature_importance=True)
+    # run_encv('ret_pre_30pcs', impute=True, feature_importance=True)
+    # run_encv('ret_pre_17pcs', impute=True, feature_importance=True)
+    # run_encv('ret_age_cls_lvs', impute=True, feature_importance=False)
+    # run_encv('ret_age_cls_123pcs', impute=True, feature_importance=True)
+    # run_encv('ret_age_cls_17pcs', impute=True, feature_importance=True)
+    # run_encv('exp_123', impute=True, feature_importance=True)
+    # run_encv('exp_17', impute=True, feature_importance=True)

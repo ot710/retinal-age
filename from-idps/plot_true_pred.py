@@ -15,7 +15,7 @@ import datetime
 import warnings
 warnings.filterwarnings('ignore')
 
-print('Start:', datetime.datetime.now())
+print('\nStart:', datetime.datetime.now())
 
 # Directory with true_pred files
 true_pred_path = '/NVME/decrypted/scratch/olga/retinal-age/from-idps/results/'
@@ -49,13 +49,14 @@ for file in os.listdir(true_pred_path):
                              "exp_123_": "123 explicit IDPs ",
                              "pcs_": " PCs ",
                              "tgt_": "",
-                             target+"_": "",
-                             "encv_": "ElasticNet",
-                             "lrcv_": "LogisticReg",
-                             "xgb_": "XGB",
+                             "_encv_": " ElasticNet",
+                             "_lrcv_": " LogisticReg",
+                             "_xgb_": " XGB",
                              "true_pred.csv": ""}
             # annotate continuous with MAE and R2
-            if target in ['sex']: continue
+            if target in ['sex']:
+                print('Pass: do confusion matrix for binary target.')
+                continue
             else:
                 mae_r2 = pd.read_csv(f'{true_pred_path}{file.replace(tp_sfx, mae_sfx)}')
                 mae = mae_r2['MAE'].values[0]

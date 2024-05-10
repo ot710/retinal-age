@@ -1,5 +1,5 @@
 # nice nohup python3.7 -u xgb_run.py --target --no_covar >> ./out/xgb_run.out &
-# --target: age, sex, VD_orig_artery, tau1_artery
+# --target: age, sex, VD_orig_artery, tau1_artery, etc.
 # --no_covar: models with only IDPs as features
 
 import config as cfg
@@ -25,7 +25,7 @@ Description
 ## Parse arguments
 import argparse
 parser = argparse.ArgumentParser()
-parser.add_argument('--target', type=str, default='age', help='Target variable: age, sex, VD_orig_artery, tau1_artery')
+parser.add_argument('--target', type=str, default='age', help='Target variable: age, sex, VD_orig_artery, tau1_artery, etc.')
 parser.add_argument('--no_covar', action='store_true', help='Include only target and IDPs')
 args = parser.parse_args()
 
@@ -55,7 +55,7 @@ def load_data(idp_name):
 def tune_2_params(dtrain, xgb_params, param1_name, param2_name, gridsearch_params, num_boost_round):
     print(f'Tuning {param1_name} and {param2_name}')
     print(f'Gridsearch params: {gridsearch_params}')
-    acc = 'error' if args.target == 'sex' else 'mae'
+    acc = 'error' if args.target in ['sex'] else 'mae'
     print(f'Optimizing for {acc}')
     # Define initial best params and acc (MAE or error)
     best_acc = float('Inf')
@@ -89,7 +89,7 @@ def tune_2_params(dtrain, xgb_params, param1_name, param2_name, gridsearch_param
 def tune_1_param(dtrain, xgb_params, param_name, grid, num_boost_round):
     print(f'Tuning {param_name}')
     print(f'Grid: {grid}')
-    acc = 'error' if args.target == 'sex' else 'mae'
+    acc = 'error' if args.target in ['sex'] else 'mae'
     print(f'Optimizing for {acc}')
     # Define initial best params and MAE
     best_acc = float('Inf')
@@ -185,7 +185,7 @@ def hyper_tune(dtrain, xgb_params):
         nfold=cfg.xgb_nfold,
         num_boost_round=10000,
         early_stopping_rounds=50,
-        metrics={'error'} if args.target == 'sex' else {'mae'},
+        metrics={'error'} if args.target in ['sex'] else {'mae'},
         seed=5
         )
     
@@ -204,7 +204,7 @@ def final_pred(dtrain, dtest, xgb_params, num_boost_round, ytest, idp_name, out_
         )
     xgb_ypred = xgb_model.predict(dtest)
     # Print metrics
-    if args.target == 'sex':
+    if args.target in ['sex']: # can add other binary targets
         print('\tError =', metrics.mean_absolute_error(ytest, xgb_ypred))
         print('\tAccuracy =', metrics.accuracy_score(ytest, np.round(xgb_ypred)))
         print('\tBalanced accuracy =', metrics.balanced_accuracy_score(ytest, np.round(xgb_ypred)))
@@ -259,7 +259,7 @@ def plot_feat_imp(xgb_model, idp_name, xtest, out_path=cfg.out_fig_path):
 def run_xgb(idp_name, feature_importance):
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
     dtrain, dtest, xtest, ytest = load_data(idp_name)
-    xgb_params = cfg.xgb_base_params_bin_tgt if args.target == 'sex' else cfg.xgb_base_params_con_tgt
+    xgb_params = cfg.xgb_base_params_bin_tgt if args.target in ['sex'] else cfg.xgb_base_params_con_tgt
     final_xgb_params, final_num_boost_round = hyper_tune(dtrain, xgb_params)
     xgb_model = final_pred(dtrain, dtest, final_xgb_params, final_num_boost_round, ytest, idp_name)
     if feature_importance:
