@@ -1,5 +1,5 @@
 # nice nohup python3.7 -u data_preprocessing.py --target --no_covar >> ./out/data_preprocessing.out &
-# --target: age or sex
+# --target: age, sex, VD_orig_artery, tau1_artery, etc.
 # --no_covar: only include target and IDPs, no covariates
 
 '''
@@ -28,7 +28,7 @@ warnings.filterwarnings('ignore')
 # Parse arguments
 import argparse
 parser = argparse.ArgumentParser()
-parser.add_argument('--target', type=str, default='age', help='Target variable: age or sex')
+parser.add_argument('--target', type=str, default='age', help='Target variable: age, sex, VD_orig_artery, tau1_artery, etc.')
 parser.add_argument('--no_covar', action='store_true', help='Include only target and IDPs')
 args = parser.parse_args()
 
@@ -105,10 +105,10 @@ def format_covar(only_eid_inst=False):
     # Continuous
     con_cov = ['PC'+str(i) for i in range(1,cfg.n_pcs+1)] # PCs
     if cfg.inc_eye_cov: con_cov += cfg.eye_cov
-    if args.target == 'sex': con_cov += ['age_center_both', 'age_center_both_2']
+    if args.target != 'age': con_cov += ['age_center_both', 'age_center_both_2']
     # Categorical
     cat_cov = cfg.cat_cov
-    if args.target == 'age': cat_cov += ['sex']
+    if args.target != 'sex': cat_cov += ['sex']
     # Merge
     covar = covar[con_cov+cat_cov]
     
@@ -161,6 +161,13 @@ def format_target():
         print('Target data shape:', df.shape)
 
         return df.rename(columns={'31-0.0': 'sex'})
+    
+    else: # explicit IDPs
+        idp = pd.read_csv(cfg.exp_idp_path+cfg.exp_idp_file, usecols=['eid', args.target])
+
+        print('Target data shape:', idp.shape)
+
+        return idp
 
 
 def format_idps(idp, pc=None):
