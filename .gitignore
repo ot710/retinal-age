@@ -13,6 +13,7 @@ out/
 tutorial5/
 cifar-10-batches-py/
 cifar-10-python.tar.gz
+retfound-env.txt
 =1.5
 .vscode/
 temp.ipynb
