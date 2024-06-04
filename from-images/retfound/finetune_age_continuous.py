@@ -1,0 +1,414 @@
+'''
+Fine-tune RETFound to predict continuous age values.
+The model was kept as close as possible to the original classifier implementation.
+Run this script within the retfound conda environment:
+$ conda activate retfound
+$ nice nohup python -u finetune_age_continuous.py >> ./out/finetune_age_continuous.out &
+'''
+
+# General
+import config as cfg
+import os
+import random
+import math
+import numpy as np
+import pandas as pd
+import datetime
+
+# RETFound
+import sys
+sys.path.append(cfg.retfound_dir)
+import models_vit
+from util.pos_embed import interpolate_pos_embed
+import util.lr_decay as lrd
+from util.misc import NativeScalerWithGradNormCount as NativeScaler
+from timm.models.layers import trunc_normal_
+
+# PyTorch
+import torch
+import torch.nn as nn
+from torch.utils.data import Dataset, DataLoader
+import torch.optim as optim
+import torchvision
+from torchvision import transforms, models
+from torchvision.io import read_image
+
+# Plotting
+import matplotlib.pyplot as plt
+
+# For random split using fractions in torch 1.8
+import math
+from torch import default_generator, randperm
+from torch._utils import _accumulate
+from torch.utils.data.dataset import Subset
+import warnings
+# Random split code from torch 2.3
+def random_split(dataset, lengths, generator=default_generator):
+    r"""
+    Randomly split a dataset into non-overlapping new datasets of given lengths.
+
+    If a list of fractions that sum up to 1 is given,
+    the lengths will be computed automatically as
+    floor(frac * len(dataset)) for each fraction provided.
+
+    After computing the lengths, if there are any remainders, 1 count will be
+    distributed in round-robin fashion to the lengths
+    until there are no remainders left.
+
+    Optionally fix the generator for reproducible results, e.g.:
+
+    >>> random_split(range(10), [3, 7], generator=torch.Generator().manual_seed(42))
+    >>> random_split(range(30), [0.3, 0.3, 0.4], generator=torch.Generator(
+    ...   ).manual_seed(42))
+
+    Args:
+        dataset (Dataset): Dataset to be split
+        lengths (sequence): lengths or fractions of splits to be produced
+        generator (Generator): Generator used for the random permutation.
+    """
+    if math.isclose(sum(lengths), 1) and sum(lengths) <= 1:
+        subset_lengths: List[int] = []
+        for i, frac in enumerate(lengths):
+            if frac < 0 or frac > 1:
+                raise ValueError(f"Fraction at index {i} is not between 0 and 1")
+            n_items_in_split = int(
+                math.floor(len(dataset) * frac)  # type: ignore[arg-type]
+            )
+            subset_lengths.append(n_items_in_split)
+        remainder = len(dataset) - sum(subset_lengths)  # type: ignore[arg-type]
+        # add 1 to all the lengths in round-robin fashion until the remainder is 0
+        for i in range(remainder):
+            idx_to_add_at = i % len(subset_lengths)
+            subset_lengths[idx_to_add_at] += 1
+        lengths = subset_lengths
+        for i, length in enumerate(lengths):
+            if length == 0:
+                warnings.warn(f"Length of split at index {i} is 0. "
+                              f"This might result in an empty dataset.")
+
+    # Cannot verify that dataset is Sized
+    if sum(lengths) != len(dataset):    # type: ignore[arg-type]
+        raise ValueError("Sum of input lengths does not equal the length of the input dataset!")
+
+    indices = randperm(sum(lengths), generator=generator).tolist()  # type: ignore[call-overload]
+    return [Subset(dataset, indices[offset - length : offset]) for offset, length in zip(_accumulate(lengths), lengths)]
+
+
+# Set seed and device
+def set_seed(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed(seed)
+        torch.cuda.manual_seed_all(seed)
+
+def set_device():
+    # Ensure that all operations are deterministic on GPU (if used) for reproducibility
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+    # Set the device to GPU if available, otherwise to CPU
+    return torch.device("cuda:0") if torch.cuda.is_available() else torch.device("cpu")
+
+
+# Create annotation file
+def calc_age(yob, mob, ad):
+    if pd.isna(yob) or pd.isna(mob) or pd.isna(ad):
+        return None
+    dob = pd.Timestamp(year=yob, month=mob, day=1)
+    return (ad - dob) / pd.Timedelta(days=365.25)
+
+def format_target():
+    # 34-0.0: year of birth
+    # 52-0.0: month of birth
+    # 53-0.0, 53-1.0: date of assessment
+    cols = ['eid', '34-0.0', '52-0.0', '53-0.0', '53-1.0']
+    # Old UKB file
+    df = pd.read_csv('/NVME/decrypted/ukbb/labels/1_data_extraction/ukb34181.csv', usecols=cols)
+
+    # Convert to datetime format
+    df['53-0.0'] = pd.to_datetime(df['53-0.0'])
+    df['53-1.0'] = pd.to_datetime(df['53-1.0'])
+
+    # Calculate age row-wise
+    df['age_00'] = df.apply(lambda row: calc_age(row['34-0.0'], row['52-0.0'], row['53-0.0']), axis=1)
+    df['age_01'] = df.apply(lambda row: calc_age(row['34-0.0'], row['52-0.0'], row['53-1.0']), axis=1)
+    
+    return df[['eid', 'age_00', 'age_01']]
+
+def create_df():
+    if cfg.use_qc_imgs:
+        # Images that passed QC
+        qc_df = pd.read_csv('/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/qc/zekavat_centercropped_percentile25.txt', sep = '\t', header=None)
+        print(f'{len(qc_df)} images passed QC')
+    else:
+        # All images
+        if not os.path.isfile('/NVME/decrypted/scratch/olga/data/retinal-age/all_img_names.txt'):
+            image_files = os.listdir(cfg.data_dir)
+            image_files = [f for f in image_files if f.endswith('.png')]
+            with open('/NVME/decrypted/scratch/olga/data/retinal-age/all_img_names.txt', 'w') as f:
+                for item in image_files:
+                    f.write("%s\n" % item)
+        qc_df = pd.read_csv('/NVME/decrypted/scratch/olga/data/retinal-age/all_img_names.txt', header=None)
+
+    qc_df['eid'] = qc_df[0].apply(lambda x: int(x.split('_')[0]))
+    qc_df['instance'] = qc_df[0].apply(lambda x: int(x.split('_')[2]))
+    qc_df = qc_df.rename(columns={0: 'image'})
+    print('qc_df', qc_df.shape)
+
+    # Ages at instances 0 and 1
+    age_df = format_target()
+    print('age_df', age_df.shape)
+
+    # Merge and format
+    df = qc_df.merge(age_df, on='eid', how='left')
+    print('merged', df.shape)
+    df.loc[df['instance']==0, 'age'] = df['age_00']
+    df.loc[df['instance']==1, 'age'] = df['age_01']
+    df = df.drop(columns=['eid', 'instance', 'age_00', 'age_01'])
+    print('final', df.shape)
+    print(df.describe())
+
+    # Save without index and header
+    df.to_csv(cfg.annot_file, index=False, header=False)
+    print('Data saved to', cfg.annot_file)
+
+
+# Custom image dataset using annotation file for labels
+class CustImgDataset(Dataset):
+    def __init__(self, annotations_file, img_dir, transform=None, target_transform=None):
+        self.img_labels = pd.read_csv(annotations_file)
+        self.img_dir = img_dir
+        self.transform = transform
+        self.target_transform = target_transform
+
+    def __len__(self):
+        return len(self.img_labels)
+
+    def __getitem__(self, idx):
+        img_path = os.path.join(self.img_dir, self.img_labels.iloc[idx, 0])
+        image = read_image(img_path)
+        label = self.img_labels.iloc[idx, 1]
+        if self.transform:
+            # Convert to PIL Image
+            image = transforms.ToPILImage()(image)
+            image = self.transform(image)
+        if self.target_transform:
+            label = self.target_transform(label)
+        return image, label
+    
+
+# Make datasets and loaders
+def get_data():
+    # Data transformation
+    test_transform = transforms.Compose([
+        transforms.Resize(cfg.img_size),
+        transforms.ToTensor(), # rescales RGB values in [0, 255] to [0, 1]
+        # transforms.Normalize(mean=[0.485, 0.456, 0.406], # Imagenet mean and std
+        #                      std=[0.229, 0.224, 0.225])
+    ])
+    # For training add some augmentation
+    train_transform = transforms.Compose([
+        transforms.RandomResizedCrop(cfg.img_size, scale=(0.8,1.0), ratio=(0.9,1.1)),
+        transforms.RandomRotation(20), # rotation with a maximum angle of 20 degrees
+        transforms.ToTensor(),
+        # transforms.Normalize(mean=[0.485, 0.456, 0.406],
+        #                      std=[0.229, 0.224, 0.225])
+    ])
+    # Training (with augmentation), validation (without augmentation) and test sets
+    if cfg.poc:
+        # Proof-of-concept (reduced dataset): read first n lines and save as .csv
+        poc_annotation_file = pd.read_csv(cfg.annot_file, nrows=cfg.poc_n+1)
+        poc_annotation_file.to_csv(cfg.annot_file.replace('_all', '_'+str(cfg.poc_n)), index=False, header=False)
+        annotation_file = cfg.annot_file.replace('_all', '_'+str(cfg.poc_n))
+    else:
+        annotation_file = cfg.annot_file
+    train_dataset = CustImgDataset(annotations_file=annotation_file, img_dir=cfg.data_dir, transform=train_transform)
+    test_dataset = CustImgDataset(annotations_file=annotation_file, img_dir=cfg.data_dir, transform=test_transform)
+    set_seed(42)
+    train_set, _ = random_split(train_dataset, [0.6, 0.4])
+    set_seed(42)
+    _, val_set, test_set = random_split(test_dataset, [0.6, 0.2, 0.2])
+    return train_set, val_set, test_set
+
+def make_loader(dataset, train):
+    if train: # train loader
+        loader = DataLoader(dataset, batch_size=cfg.batch_size, shuffle=True, drop_last=True, pin_memory=True, num_workers=cfg.num_workers)
+    else: # val and test loaders
+        loader = DataLoader(dataset, batch_size=cfg.batch_size, shuffle=False, drop_last=False, num_workers=cfg.num_workers)
+    return loader
+    
+
+# Model
+def make_model(device):
+    model = models_vit.__dict__['vit_large_patch16'](
+        num_classes = 1,
+        drop_path_rate = cfg.drop_path_rate,
+        global_pool = True, # global average pooling is designed to replace fc layers in classical CNNs
+        )
+    checkpoint = torch.load(cfg.retfound_ckpt, map_location='cpu')
+    checkpoint_model = checkpoint['model']
+    state_dict = model.state_dict()
+    for k in ['head.weight', 'head.bias']:
+        if k in checkpoint_model and checkpoint_model[k].shape != state_dict[k].shape:
+            print(f"Removing key {k} from pretrained checkpoint")
+            del checkpoint_model[k]
+    interpolate_pos_embed(model, checkpoint_model)
+    msg = model.load_state_dict(checkpoint_model, strict=False)
+    print(msg)
+    # if global_pool True, which is the default here
+    assert set(msg.missing_keys) == {'head.weight', 'head.bias', 'fc_norm.weight', 'fc_norm.bias'}
+    # manually initialize fc layer
+    trunc_normal_(model.head.weight, std=2e-5)
+    model.to(device)
+    return model
+
+# Optimizer
+def make_optimizer(model):
+    # Build optimizer with layer-wise lr decay (lrd)
+    param_groups = lrd.param_groups_lrd(model, cfg.weight_decay,
+        no_weight_decay_list=model.no_weight_decay(),
+        layer_decay=cfg.layer_decay)
+    return optim.AdamW(param_groups, lr=cfg.lr)
+
+# LR scheduler adapted from RETFound code
+def adjust_learning_rate(optimizer, epoch):
+    """Decay the learning rate with half-cycle cosine after warmup"""
+    if epoch < cfg.warmup_epochs:
+        lr = cfg.lr * epoch / cfg.warmup_epochs 
+    else:
+        lr = cfg.min_lr + (cfg.lr - cfg.min_lr) * 0.5 * \
+            (1. + math.cos(math.pi * (epoch - cfg.warmup_epochs) / (cfg.epochs - cfg.warmup_epochs)))
+    for param_group in optimizer.param_groups:
+        if 'lr_scale' in param_group:
+            param_group['lr'] = lr * param_group['lr_scale']
+        else:
+            param_group['lr'] = lr
+    return lr
+
+# Loss
+def make_criterion():
+    if cfg.criterion == 'mae':
+        return nn.L1Loss()
+    elif cfg.criterion == 'mse':
+        return nn.MSELoss()
+
+
+# Training
+def train_model(model, train_loader, val_loader, optimizer, criterion, device):
+    set_seed(42)
+    train_losses = []
+    val_losses = []
+    for epoch in range(cfg.epochs):
+        model.train()
+        running_loss = 0.0
+        data_iter_step = 0
+        for inputs, labels in train_loader:
+            # we use a per iteration (instead of per epoch) lr scheduler
+            adjust_learning_rate(optimizer, data_iter_step / len(train_loader) + epoch) # update lr
+            inputs, labels = inputs.to(device), labels.to(device)
+            optimizer.zero_grad()
+            outputs = model(inputs).to(device) # forward pass
+            loss = criterion(outputs.squeeze(), labels)
+            loss.backward()
+            optimizer.step() # update weights
+            running_loss += loss.item()
+            data_iter_step += 1
+        epoch_loss = running_loss / len(train_loader)
+        train_losses.append(epoch_loss)
+        print(f'Epoch {epoch+1}/{cfg.epochs} - Train loss: {epoch_loss:.4f}')
+
+        # Validation
+        model.eval()
+        val_loss = 0.0
+        with torch.no_grad():
+            for inputs, labels in val_loader:
+                inputs, labels = inputs.to(device), labels.to(device)
+                outputs = model(inputs).to(device)
+                loss = criterion(outputs.squeeze(), labels)
+                val_loss += loss.item()
+        val_loss /= len(val_loader)
+        val_losses.append(val_loss)
+        print(f'\tValidation Loss: {val_loss:.4f}')
+    
+    # Plot losses from epoch 3 onwards
+    plt.plot(train_losses[3:], label='Training loss')
+    plt.plot(val_losses[3:], label='Validation loss')
+    plt.xlabel('Epoch')
+    plt.ylabel('Loss')
+    plt.legend()
+    plt.savefig(os.path.join(cfg.ckpt_dir, cfg.loss_plot_nm))
+    print('Loss plot saved to', os.path.join(cfg.ckpt_dir, cfg.loss_plot_nm))
+    plt.close()
+        
+    return epoch_loss, val_loss
+
+
+# Testing
+def test_model(model, test_loader, criterion, device):
+    model.eval()
+    test_loss = 0.0
+    with torch.no_grad():
+        for inputs, labels in test_loader:
+            inputs, labels = inputs.to(device), labels.to(device)
+            outputs = model(inputs).to(device)
+            loss = criterion(outputs.squeeze(), labels)
+            test_loss += loss.item()
+    test_loss /= len(test_loader)
+    print(f'Test Loss: {test_loss:.4f}')
+    return test_loss
+
+
+# Save model
+def save_model(model, optimizer, train_loss, val_loss, test_loss):
+    # Save model and optimizer
+    torch.save({
+        'model': model.state_dict(),
+        'optimizer': optimizer.state_dict(),
+        'epoch': cfg.epochs,
+        'final_train_loss': train_loss,
+        'final_val_loss': val_loss,
+        'test_loss': test_loss
+        },
+        os.path.join(cfg.ckpt_dir, 'checkpoint-best.pth'))
+
+
+if __name__ == '__main__':
+    print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+
+    # Print config
+    for k, v in vars(cfg).items():
+        print(f'{k}: {v}')
+
+    # Set seed and device
+    set_seed(42)
+    device = set_device()
+
+    # Create checkpoint directory
+    os.makedirs(cfg.ckpt_dir, exist_ok=True)
+
+    # Create annotation file (if not already created)
+    if not os.path.isfile(cfg.annot_file):
+        create_df()
+    else:
+        print('Annotation file already exists.')
+
+    # Load data
+    train_set, val_set, test_set = get_data()
+    train_loader = make_loader(train_set, train=True)
+    val_loader = make_loader(val_set, train=False)
+    test_loader = make_loader(test_set, train=False)
+    print('Number of images in each set:', len(train_set), len(val_set), len(test_set))
+
+    # Make model, optimizer, criterion
+    model = make_model(device)
+    print(model)
+    optimizer = make_optimizer(model)
+    criterion = make_criterion()
+
+    # Train, test and save model
+    epoch_loss, val_loss = train_model(model, train_loader, val_loader, optimizer, criterion, device)
+    test_loss = test_model(model, test_loader, criterion, device)
+    save_model(model, optimizer, epoch_loss, val_loss, test_loss)
+
+    print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
