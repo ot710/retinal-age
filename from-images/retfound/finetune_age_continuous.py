@@ -175,7 +175,6 @@ def create_df():
         df = df.loc[df['sex']==1]
     df = df.drop(columns=['eid', 'instance', 'age_00', 'age_01', 'sex'])
     print('final', df.shape)
-    print(df.describe())
 
     # Save without index and header
     df.to_csv(cfg.annot_file, index=False, header=False)
@@ -227,8 +226,12 @@ def get_data():
     if cfg.poc:
         # Proof-of-concept (reduced dataset): read first n lines and save as .csv
         poc_annotation_file = pd.read_csv(cfg.annot_file, nrows=cfg.poc_n+1)
-        poc_annotation_file.to_csv(cfg.annot_file.replace('_all', '_'+str(cfg.poc_n)), index=False, header=False)
-        annotation_file = cfg.annot_file.replace('_all', '_'+str(cfg.poc_n))
+        if cfg.use_qc_imgs:
+            poc_annotation_file.to_csv(cfg.annot_file.replace('_qc', '_'+str(cfg.poc_n)), index=False, header=False)
+            annotation_file = cfg.annot_file.replace('_qc', '_'+str(cfg.poc_n))
+        else:
+            poc_annotation_file.to_csv(cfg.annot_file.replace('_all', '_'+str(cfg.poc_n)), index=False, header=False)
+            annotation_file = cfg.annot_file.replace('_all', '_'+str(cfg.poc_n))
     else:
         annotation_file = cfg.annot_file
     train_dataset = CustImgDataset(annotations_file=annotation_file, img_dir=cfg.data_dir, transform=train_transform)
@@ -400,7 +403,7 @@ if __name__ == '__main__':
     device = set_device()
 
     # Create checkpoint directory
-    os.makedirs(cfg.ckpt_dir, exist_ok=True)
+    os.makedirs(cfg.out_dir, exist_ok=True)
 
     # Create annotation file (if not already created)
     if not os.path.isfile(cfg.annot_file):
