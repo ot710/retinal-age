@@ -122,7 +122,8 @@ def format_target():
     # 34-0.0: year of birth
     # 52-0.0: month of birth
     # 53-0.0, 53-1.0: date of assessment
-    cols = ['eid', '34-0.0', '52-0.0', '53-0.0', '53-1.0']
+    # 31-0.0: sex
+    cols = ['eid', '34-0.0', '52-0.0', '53-0.0', '53-1.0', '31-0.0']
     # Old UKB file
     df = pd.read_csv('/NVME/decrypted/ukbb/labels/1_data_extraction/ukb34181.csv', usecols=cols)
 
@@ -133,8 +134,11 @@ def format_target():
     # Calculate age row-wise
     df['age_00'] = df.apply(lambda row: calc_age(row['34-0.0'], row['52-0.0'], row['53-0.0']), axis=1)
     df['age_01'] = df.apply(lambda row: calc_age(row['34-0.0'], row['52-0.0'], row['53-1.0']), axis=1)
+
+    # Rename sex
+    df = df.rename(columns={'31-0.0': 'sex'})
     
-    return df[['eid', 'age_00', 'age_01']]
+    return df[['eid', 'age_00', 'age_01', 'sex']]
 
 def create_df():
     if cfg.use_qc_imgs:
@@ -156,7 +160,7 @@ def create_df():
     qc_df = qc_df.rename(columns={0: 'image'})
     print('qc_df', qc_df.shape)
 
-    # Ages at instances 0 and 1
+    # Ages at instances 0 and 1, sex and eid
     age_df = format_target()
     print('age_df', age_df.shape)
 
@@ -165,7 +169,11 @@ def create_df():
     print('merged', df.shape)
     df.loc[df['instance']==0, 'age'] = df['age_00']
     df.loc[df['instance']==1, 'age'] = df['age_01']
-    df = df.drop(columns=['eid', 'instance', 'age_00', 'age_01'])
+    if cfg.sex_group == 'female':
+        df = df.loc[df['sex']==0]
+    elif cfg.sex_group == 'male':
+        df = df.loc[df['sex']==1]
+    df = df.drop(columns=['eid', 'instance', 'age_00', 'age_01', 'sex'])
     print('final', df.shape)
     print(df.describe())
 
@@ -204,16 +212,16 @@ def get_data():
     test_transform = transforms.Compose([
         transforms.Resize(cfg.img_size),
         transforms.ToTensor(), # rescales RGB values in [0, 255] to [0, 1]
-        # transforms.Normalize(mean=[0.485, 0.456, 0.406], # Imagenet mean and std
-        #                      std=[0.229, 0.224, 0.225])
+        transforms.Normalize(mean=[0.485, 0.456, 0.406], # Imagenet mean and std
+                             std=[0.229, 0.224, 0.225])
     ])
     # For training add some augmentation
     train_transform = transforms.Compose([
         transforms.RandomResizedCrop(cfg.img_size, scale=(0.8,1.0), ratio=(0.9,1.1)),
         transforms.RandomRotation(20), # rotation with a maximum angle of 20 degrees
         transforms.ToTensor(),
-        # transforms.Normalize(mean=[0.485, 0.456, 0.406],
-        #                      std=[0.229, 0.224, 0.225])
+        transforms.Normalize(mean=[0.485, 0.456, 0.406],
+                             std=[0.229, 0.224, 0.225])
     ])
     # Training (with augmentation), validation (without augmentation) and test sets
     if cfg.poc:
@@ -337,8 +345,8 @@ def train_model(model, train_loader, val_loader, optimizer, criterion, device):
     plt.xlabel('Epoch')
     plt.ylabel('Loss')
     plt.legend()
-    plt.savefig(os.path.join(cfg.ckpt_dir, cfg.loss_plot_nm))
-    print('Loss plot saved to', os.path.join(cfg.ckpt_dir, cfg.loss_plot_nm))
+    plt.savefig(os.path.join(cfg.out_dir, cfg.loss_plot_nm))
+    print('Loss plot saved to', os.path.join(cfg.out_dir, cfg.loss_plot_nm))
     plt.close()
         
     return epoch_loss, val_loss
@@ -347,15 +355,22 @@ def train_model(model, train_loader, val_loader, optimizer, criterion, device):
 # Testing
 def test_model(model, test_loader, criterion, device):
     model.eval()
+    # calculate test loss and save true and predicted ages
     test_loss = 0.0
+    true_pred_df = pd.DataFrame({'true': [], 'pred': []})
     with torch.no_grad():
         for inputs, labels in test_loader:
             inputs, labels = inputs.to(device), labels.to(device)
             outputs = model(inputs).to(device)
             loss = criterion(outputs.squeeze(), labels)
             test_loss += loss.item()
+            true_pred_df = pd.concat([true_pred_df, pd.DataFrame(
+                {'true': labels.cpu().numpy(), 'pred': outputs.squeeze().cpu().numpy()}
+                )])
     test_loss /= len(test_loader)
     print(f'Test Loss: {test_loss:.4f}')
+    true_pred_df.to_csv(os.path.join(cfg.out_dir, 'test_true_pred.csv'), index=False)
+    print('True and predicted ages saved to', os.path.join(cfg.out_dir, 'test_true_pred.csv'))
     return test_loss
 
 
@@ -370,7 +385,7 @@ def save_model(model, optimizer, train_loss, val_loss, test_loss):
         'final_val_loss': val_loss,
         'test_loss': test_loss
         },
-        os.path.join(cfg.ckpt_dir, 'checkpoint-best.pth'))
+        os.path.join(cfg.out_dir, 'checkpoint-best.pth'))
 
 
 if __name__ == '__main__':
