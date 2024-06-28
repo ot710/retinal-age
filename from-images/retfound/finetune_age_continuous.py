@@ -42,6 +42,7 @@ from torch import default_generator, randperm
 from torch._utils import _accumulate
 from torch.utils.data.dataset import Subset
 import warnings
+
 # Random split code from torch 2.3
 def random_split(dataset, lengths, generator=default_generator):
     r"""
@@ -237,10 +238,25 @@ def get_data():
     train_dataset = CustImgDataset(annotations_file=annotation_file, img_dir=cfg.data_dir, transform=train_transform)
     test_dataset = CustImgDataset(annotations_file=annotation_file, img_dir=cfg.data_dir, transform=test_transform)
     set_seed(42)
-    train_set, _ = random_split(train_dataset, [0.6, 0.4])
+    train_fold0, train_fold1, train_fold2, train_fold3, train_fold4 = random_split(train_dataset, [0.2, 0.2, 0.2, 0.2, 0.2])
     set_seed(42)
-    _, val_set, test_set = random_split(test_dataset, [0.6, 0.2, 0.2])
-    return train_set, val_set, test_set
+    test_fold0, test_fold1, test_fold2, test_fold3, test_fold4 = random_split(test_dataset, [0.2, 0.2, 0.2, 0.2, 0.2])
+    train_set0 = torch.utils.data.ConcatDataset([train_fold0, train_fold1, train_fold2])
+    train_set1 = torch.utils.data.ConcatDataset([train_fold1, train_fold2, train_fold3])
+    train_set2 = torch.utils.data.ConcatDataset([train_fold2, train_fold3, train_fold4])
+    train_set3 = torch.utils.data.ConcatDataset([train_fold3, train_fold4, train_fold0])
+    train_set4 = torch.utils.data.ConcatDataset([train_fold4, train_fold0, train_fold1])
+    val_set0 = test_fold3
+    val_set1 = test_fold4
+    val_set2 = test_fold0
+    val_set3 = test_fold1
+    val_set4 = test_fold2
+    test_set0 = test_fold4
+    test_set1 = test_fold0
+    test_set2 = test_fold1
+    test_set3 = test_fold2
+    test_set4 = test_fold3
+    return train_set0, train_set1, train_set2, train_set3, train_set4, val_set0, val_set1, val_set2, val_set3, val_set4, test_set0, test_set1, test_set2, test_set3, test_set4
 
 def make_loader(dataset, train):
     if train: # train loader
@@ -306,7 +322,7 @@ def make_criterion():
 
 
 # Training
-def train_model(model, train_loader, val_loader, optimizer, criterion, device):
+def train_model(model, train_loader, val_loader, optimizer, criterion, device, fold):
     set_seed(42)
     train_losses = []
     val_losses = []
@@ -348,15 +364,16 @@ def train_model(model, train_loader, val_loader, optimizer, criterion, device):
     plt.xlabel('Epoch')
     plt.ylabel('Loss')
     plt.legend()
-    plt.savefig(os.path.join(cfg.out_dir, cfg.loss_plot_nm))
-    print('Loss plot saved to', os.path.join(cfg.out_dir, cfg.loss_plot_nm))
+    plt.tight_layout()
+    plt.savefig(f'{cfg.out_dir}/fold{fold+1}/{cfg.loss_plot_nm}{cfg.plot_fmt}')
+    print(f'Loss plot saved to {cfg.out_dir}/fold{fold+1}/{cfg.loss_plot_nm}{cfg.plot_fmt}')
     plt.close()
         
     return epoch_loss, val_loss
 
 
 # Testing
-def test_model(model, test_loader, criterion, device):
+def test_model(model, test_loader, criterion, device, fold):
     model.eval()
     # calculate test loss and save true and predicted ages
     test_loss = 0.0
@@ -372,13 +389,31 @@ def test_model(model, test_loader, criterion, device):
                 )])
     test_loss /= len(test_loader)
     print(f'Test Loss: {test_loss:.4f}')
-    true_pred_df.to_csv(os.path.join(cfg.out_dir, 'test_true_pred.csv'), index=False)
-    print('True and predicted ages saved to', os.path.join(cfg.out_dir, 'test_true_pred.csv'))
+    
+    # save true and predicted ages
+    true_pred_df.to_csv(f'{cfg.out_dir}/fold{fold+1}/{cfg.true_pred_nm}.csv', index=False)
+    print(f'True and predicted ages saved to {cfg.out_dir}/fold{fold+1}/{cfg.true_pred_nm}.csv')
+    
+    # plot true vs predicted ages
+    plt.scatter(true_pred_df['true'], true_pred_df['pred'], alpha=0.5, s=5)
+    plt.plot([true_pred_df.min().min(), true_pred_df.max().max()],
+             [true_pred_df.min().min(), true_pred_df.max().max()], color='red')
+    plt.xlabel('True age')
+    plt.ylabel('Predicted age')
+    mae = np.abs(true_pred_df['true'] - true_pred_df['pred']).mean()
+    r2 = np.corrcoef(true_pred_df['true'], true_pred_df['pred'])[0, 1]**2
+    plt.annotate(f'MAE: {mae:.2f}', (0.05, 0.9), xycoords='axes fraction')
+    plt.annotate(f'R2: {r2:.2f}', (0.05, 0.85), xycoords='axes fraction')
+    plt.tight_layout()
+    plt.savefig(f'{cfg.out_dir}/fold{fold+1}/{cfg.true_pred_nm}{cfg.plot_fmt}')
+    print(f'True vs predicted plot saved to {cfg.out_dir}/fold{fold+1}/{cfg.true_pred_nm}{cfg.plot_fmt}')
+    plt.close()
+    
     return test_loss
 
 
 # Save model
-def save_model(model, optimizer, train_loss, val_loss, test_loss):
+def save_model(model, optimizer, train_loss, val_loss, test_loss, fold):
     # Save model and optimizer
     torch.save({
         'model': model.state_dict(),
@@ -388,7 +423,8 @@ def save_model(model, optimizer, train_loss, val_loss, test_loss):
         'final_val_loss': val_loss,
         'test_loss': test_loss
         },
-        os.path.join(cfg.out_dir, 'checkpoint-best.pth'))
+        f'{cfg.out_dir}/fold{fold+1}/checkpoint-best.pth')
+    print(f'Model saved to {cfg.out_dir}/fold{fold+1}/checkpoint-best.pth')
 
 
 if __name__ == '__main__':
@@ -411,22 +447,32 @@ if __name__ == '__main__':
     else:
         print('Annotation file already exists.')
 
-    # Load data
-    train_set, val_set, test_set = get_data()
-    train_loader = make_loader(train_set, train=True)
-    val_loader = make_loader(val_set, train=False)
-    test_loader = make_loader(test_set, train=False)
-    print('Number of images in each set:', len(train_set), len(val_set), len(test_set))
+    # Five-fold rotation of train, val and test sets
+    train_set0, train_set1, train_set2, train_set3, train_set4, val_set0, val_set1, val_set2, val_set3, val_set4, test_set0, test_set1, test_set2, test_set3, test_set4 = get_data()
+    train_sets = [train_set0, train_set1, train_set2, train_set3, train_set4]
+    val_sets = [val_set0, val_set1, val_set2, val_set3, val_set4]
+    test_sets = [test_set0, test_set1, test_set2, test_set3, test_set4]
 
-    # Make model, optimizer, criterion
-    model = make_model(device)
-    print(model)
-    optimizer = make_optimizer(model)
-    criterion = make_criterion()
+    for i in range(5):
+        print(f'\n----- Fold {i+1} -----')
+        os.makedirs(f'{cfg.out_dir}/fold{i+1}', exist_ok=True)
+        train_set = train_sets[i]
+        val_set = val_sets[i]
+        test_set = test_sets[i]
+        train_loader = make_loader(train_set, train=True)
+        val_loader = make_loader(val_set, train=False)
+        test_loader = make_loader(test_set, train=False)
+        print('Number of images in each set:', len(train_set), len(val_set), len(test_set))
 
-    # Train, test and save model
-    epoch_loss, val_loss = train_model(model, train_loader, val_loader, optimizer, criterion, device)
-    test_loss = test_model(model, test_loader, criterion, device)
-    save_model(model, optimizer, epoch_loss, val_loss, test_loss)
+        # Make model, optimizer, criterion
+        model = make_model(device)
+        print(model)
+        optimizer = make_optimizer(model)
+        criterion = make_criterion()
+
+        # Train, test and save model
+        epoch_loss, val_loss = train_model(model, train_loader, val_loader, optimizer, criterion, device, i)
+        test_loss = test_model(model, test_loader, criterion, device, i)
+        save_model(model, optimizer, epoch_loss, val_loss, test_loss, i)
 
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
