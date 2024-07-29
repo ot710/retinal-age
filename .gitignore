@@ -5,7 +5,7 @@ from-images/retfound/internal_ukb/
 from-images/retfound/internal_ukb1k/
 from-images/cnn/saved_models/
 from-images/cnn/wandb/
-from-idps/figures/
+from-idps/plots/
 from-idps/results/
 __pycache__/
 out/
