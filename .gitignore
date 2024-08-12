@@ -5,9 +5,9 @@ from-images/retfound/internal_ukb/
 from-images/retfound/internal_ukb1k/
 from-images/cnn/saved_models/
 from-images/cnn/wandb/
-from-idps/plots/
-from-idps/results/
 __pycache__/
+plots/
+results/
 out/
 *.out
 tutorial5/
