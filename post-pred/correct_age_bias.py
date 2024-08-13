@@ -1,12 +1,12 @@
-# nice nohup python3.7 -u correct_age_bias.py >> ./out/correct_age_bias.out &
-
 '''
-This script is used to correct for regression-to-the-mean bias in predicted age.
-- Compute MAE, mean and std of age delta for each fold, compare folds
-- Concatenate folds, compute MAE, mean and std of age delta
-- Plot predicted age against true age
-- Correct for regression-to-the-mean bias
+Correct for regression-to-the-mean bias in predicted age.
+- Plot predicted age against true age before correction
+- Correct for regression-to-the-mean bias using 3 methods: Cole, Beheshti, de Lange
 - Plot corrected predicted age against true age
+- Plot delta stats after correction (and save updated stats)
+
+Bash command:
+$ nice nohup python3.7 -u correct_age_bias.py >> ./out/correct_age_bias.out &
 '''
 
 import os
@@ -15,49 +15,15 @@ import pandas as pd
 import seaborn as sns
 import matplotlib.pyplot as plt
 from sklearn.linear_model import LinearRegression
-
-def compute_delta(df, true_col='true', pred_col='pred', delta_col='delta'):
-    # Compute pred-true delta for each row
-    df[delta_col] = df[pred_col] - df[true_col]
-    return df
-
-def delta_stats(df, delta_col='delta'):
-    # Compute MAE, mean and std of delta
-    mae = np.abs(df[delta_col]).mean()
-    mean = df[delta_col].mean()
-    std = df[delta_col].std()
-    print(f'MAE = {mae}, delta mean = {mean}, delta std = {std}')
-    return mae, mean, std
-
-def compare_folds(fold_dirs, out_dir='results/', out_name='fold_stats.csv'):
-    # Input a list of file directories, save folds MAE, mean and std to csv
-    stats = []
-    for i, fold_dir in enumerate(fold_dirs):
-        df = pd.read_csv(fold_dir)
-        df = compute_delta(df)
-        print(f'Fold {i+1}')
-        mae, mean, std = delta_stats(df)
-        stats.append((i+1, mae, mean, std))
-    # save stats to csv
-    stats_df = pd.DataFrame(stats, columns=['fold', 'mae', 'mean', 'std'])
-    os.makedirs(out_dir, exist_ok=True)
-    stats_df.to_csv(f'{out_dir}{out_name}', index=False)
+import merge_pred as mp
 
 
-def concat_folds(fold_dirs):
-    # Input a list of file directories, return a concatenated df
-    dfs = []
-    for fold_dir in fold_dirs:
-        df = pd.read_csv(fold_dir)
-        df = compute_delta(df)
-        dfs.append(df)
-    return pd.concat(dfs)
-
-def plot_true_vs_pred(df, out_dir='plots/', out_name='true_pred_regplot.png', title='True vs predicted ages', true_col='true', pred_col='pred'):
-    # Plot and save predicted age against true age (red diagonal and blue regression lines)
+def plot_true_vs_pred(df, out_dir='plots/', out_name='true_pred_regplot.png', title='True vs predicted ages before correction', true_col='true', pred_col='pred'):
+    # Plot and save predicted age against true age (red diagonal and black regression lines + density)
     sns.regplot(x=df[true_col], y=df[pred_col], 
                 scatter_kws={'alpha':0.5, 's':5},
                 line_kws={'color':'black'})
+    sns.kdeplot(x=df[true_col], y=df[pred_col], color='black', alpha=0.6)
     plt.plot([df[[true_col, pred_col]].min().min(), df[[true_col, pred_col]].max().max()],
              [df[[true_col, pred_col]].min().min(), df[[true_col, pred_col]].max().max()], color='red')
     plt.xlabel('True age')
@@ -72,7 +38,7 @@ def plot_true_vs_pred(df, out_dir='plots/', out_name='true_pred_regplot.png', ti
     plt.savefig(f'{out_dir}{out_name}')
     plt.close()
 
-def get_corr_params(X_col, y_col):
+def get_corr_params(df, X_col, y_col):
     # Get intercept and slope from linear regression for bias correction
     X = df[X_col].values.reshape(-1, 1)
     y = df[y_col].values.reshape(-1, 1)
@@ -81,18 +47,22 @@ def get_corr_params(X_col, y_col):
     slope = reg.coef_[0][0]
     return intercept, slope
 
-def reg2mean_bias_corr(df, method, zhang_corr=False, out_dir='results/', out_name='true_pred_corrected.csv', true_col='true', pred_col='pred', delta_col='delta', corr_pred_col='pred_corr', corr_delta_col='delta_corr'):
+def reg2mean_bias_corr(df, reg_df, method, zhang_corr=False, out_dir='results/', out_name='true_pred_corrected.csv', true_col='true', pred_col='pred', delta_col='delta', corr_pred_col='pred_corr', corr_delta_col='delta_corr'):
+    print(f'Correction with {method} method ...')
     # Correct for regression-to-the-mean bias, save corrected predicted age and delta
-    if method == 'Cole':
-        intercept, slope = get_corr_params(true_col, pred_col)
+    # df is the one we want to correct
+    # reg_df is the one the model was trained on
+    # (df and reg_df are different only when correcting other-sex-trained models)
+    if method == 'cole':
+        intercept, slope = get_corr_params(reg_df, true_col, pred_col)
         df[corr_pred_col] = (df[pred_col] - intercept) / slope
         df[corr_delta_col] = df[corr_pred_col] - df[true_col]
-    elif method == 'Beheshti':
-        intercept, slope = get_corr_params(true_col, delta_col)
+    elif method == 'beheshti':
+        intercept, slope = get_corr_params(reg_df, true_col, delta_col)
         df[corr_delta_col] = df[pred_col] - ((slope + 1) * df[true_col] + intercept)
         df[corr_pred_col] = df[true_col] + df[corr_delta_col]
-    elif method == 'deLange':
-        intercept, slope = get_corr_params(true_col, pred_col)
+    elif method == 'delange':
+        intercept, slope = get_corr_params(reg_df, true_col, pred_col)
         df[corr_delta_col] = df[pred_col] - (slope * df[true_col] + intercept)
         df[corr_pred_col] = df[true_col] + df[corr_delta_col]
     if zhang_corr:
@@ -106,30 +76,35 @@ def reg2mean_bias_corr(df, method, zhang_corr=False, out_dir='results/', out_nam
 
 # Run
 if __name__ == '__main__':
+    stats = pd.read_csv('/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/pred_stats.csv')
     for sex_group in ['both', 'male', 'female']:
         print(f'\nSex group: {sex_group}')
-        fold_dirs = [
-            f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold1/test_true_pred.csv',
-            f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold2/test_true_pred.csv',
-            f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold3/test_true_pred.csv',
-            f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold4/test_true_pred.csv',
-            f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold5/test_true_pred.csv'
-            ]
-        compare_folds(fold_dirs, out_dir=f'results/{sex_group}/')
-        print(f'Fold stats saved to results/{sex_group}/')
-        df = concat_folds(fold_dirs)
+        df = pd.read_csv(f'/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/{sex_group}/true_pred_merged.csv')
         # Plot before correction
         plot_true_vs_pred(df, out_dir=f'plots/{sex_group}/')
         print(f'Before correction: plot saved to plots/{sex_group}/')
-        # Cole's method correction
-        df_cole = reg2mean_bias_corr(df, method='Cole', zhang_corr=False, out_dir=f'results/{sex_group}/', out_name='true_pred_cole.csv', true_col='true', pred_col='pred', delta_col='delta', corr_pred_col='pred_cole', corr_delta_col='delta_cole')
-        plot_true_vs_pred(df_cole, out_dir=f'plots/{sex_group}/', out_name='true_pred_cole_regplot.png', title="True vs predicted ages after correction (Cole's method)", true_col='true', pred_col='pred_cole')
-        print(f'Cole correction: data and plot saved to results/{sex_group}/ and plots/{sex_group}/')
-        # Beheshti's method correction
-        df_behe = reg2mean_bias_corr(df, method='Beheshti', zhang_corr=False, out_dir=f'results/{sex_group}/', out_name='true_pred_beheshti.csv', true_col='true', pred_col='pred', delta_col='delta', corr_pred_col='pred_behe', corr_delta_col='delta_behe')
-        plot_true_vs_pred(df_behe, out_dir=f'plots/{sex_group}/', out_name='true_pred_beheshti_regplot.png', title="True vs predicted ages after correction (Beheshti's method)", true_col='true', pred_col='pred_behe')
-        print(f'Beheshti correction: data and plot saved to results/{sex_group}/ and plots/{sex_group}/')
-        # de Lange's method correction
-        df_dela = reg2mean_bias_corr(df, method='deLange', zhang_corr=False, out_dir=f'results/{sex_group}/', out_name='true_pred_delange.csv', true_col='true', pred_col='pred', delta_col='delta', corr_pred_col='pred_dela', corr_delta_col='delta_dela')
-        plot_true_vs_pred(df_dela, out_dir=f'plots/{sex_group}/', out_name='true_pred_delange_regplot.png', title="True vs predicted ages after correction (de Lange's method)", true_col='true', pred_col='pred_dela')
-        print(f'de Lange correction: data and plot saved to results/{sex_group}/ and plots/{sex_group}/')
+        for method in ['cole', 'beheshti', 'delange']:
+            # Correction
+            df_corr = reg2mean_bias_corr(df, df, method=method, zhang_corr=False, out_dir=f'results/{sex_group}/', out_name=f'true_pred_{method}.csv', true_col='true', pred_col='pred', delta_col='delta', corr_pred_col=f'pred_{method}', corr_delta_col=f'delta_{method}')
+            plot_true_vs_pred(df_corr, out_dir=f'plots/{sex_group}/', out_name=f'true_pred_{method}_regplot.png', title=f'True vs predicted ages after correction ({method} method)', true_col='true', pred_col=f'pred_{method}')
+            # Compute stats and append to stats dataframe
+            mae, mean, std = mp.delta_stats(df_corr, delta_col=f'delta_{method}')
+            stats = stats.append({'sex': sex_group, 'predictions': f'corr_{method}', 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
+            print(f'Data and plot saved to results/{sex_group}/ and plots/{sex_group}/')
+        # Same for other-sex models
+        if sex_group != 'both':
+            print('Other-sex-trained models')
+            osm_df = pd.read_csv(f'/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/{sex_group}/osm_true_pred_merged.csv')
+            if sex_group == 'female': other_sex = 'male'
+            elif sex_group == 'male': other_sex = 'female'
+            reg_df = pd.read_csv(f'/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/{other_sex}/true_pred_merged.csv')
+            for method in ['cole', 'beheshti', 'delange']:
+                osm_df_corr = reg2mean_bias_corr(osm_df, reg_df, method=method, zhang_corr=False, out_dir=f'results/{sex_group}/', out_name=f'osm_true_pred_{method}.csv', true_col='true', pred_col='pred', delta_col='delta', corr_pred_col=f'pred_{method}', corr_delta_col=f'delta_{method}')
+                plot_true_vs_pred(osm_df_corr, out_dir=f'plots/{sex_group}/', out_name=f'osm_true_pred_{method}_regplot.png', title=f'True vs predicted ages after correction ({method} method)', true_col='true', pred_col=f'pred_{method}')
+                mae, mean, std = mp.delta_stats(osm_df_corr, delta_col=f'delta_{method}')
+                stats = stats.append({'sex': sex_group+'_osm', 'predictions': f'corr_{method}', 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
+                print(f'Data and plot saved to results/{sex_group}/ and plots/{sex_group}/')
+    # Save stats
+    stats.to_csv('results/pred_stats.csv', index=False)
+    # Plot stats
+    mp.plot_stats(stats)
