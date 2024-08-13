@@ -8,6 +8,7 @@ For each sex group, including predictions based on other-sex models:
     - Compute MAE, mean and std of age delta
     - Save merged data
 - Plot MAE, mean and std of age delta pre- and post-merge for sex groups
+    - Save stats used for plot
 
 Bash command:
 $ nice nohup python3.7 -u merge_pred.py >> ./out/merge_pred.out &
@@ -80,14 +81,14 @@ def merge_imgs(df, img_col='file', true_col='true', pred_col='pred', delta_col='
 def plot_stats(df, out_dir='plots/', out_nm='pred_stats_barplot.png'):
     # Plot MAE, mean and std of delta pre- and post-merge by sex groups
     fig, ax = plt.subplots(1, 3, figsize=(15, 5))
-    sns.barplot(x='sex', y='mae', hue='merged', data=df, ax=ax[0])
+    sns.barplot(x='sex', y='mae', hue='predictions', data=df, ax=ax[0])
     ax[0].set_title('MAE')
     ax[0].set_ylabel('Mean |true-pred|')
     ax[0].get_legend().remove()
-    sns.barplot(x='sex', y='mean_delta', hue='merged', data=df, ax=ax[1])
+    sns.barplot(x='sex', y='mean_delta', hue='predictions', data=df, ax=ax[1])
     ax[1].set_title('Mean age delta')
     ax[1].set_ylabel('Mean true-pred')
-    sns.barplot(x='sex', y='std_delta', hue='merged', data=df, ax=ax[2])
+    sns.barplot(x='sex', y='std_delta', hue='predictions', data=df, ax=ax[2])
     ax[2].set_title('Standard deviation of age delta')
     ax[2].set_ylabel('Std of true-pred')
     ax[2].get_legend().remove()
@@ -101,7 +102,7 @@ def plot_stats(df, out_dir='plots/', out_nm='pred_stats_barplot.png'):
 # Run
 if __name__ == '__main__':
     # Initialize dataframe for stats plot
-    stats = pd.DataFrame(columns=['sex', 'merged', 'mae', 'mean_delta', 'std_delta'])
+    stats = pd.DataFrame(columns=['sex', 'predictions', 'mae', 'mean_delta', 'std_delta'])
     for sex_group in ['both', 'male', 'female']:
         print(f'\nSex group: {sex_group}')
         fold_dirs = [
@@ -117,12 +118,12 @@ if __name__ == '__main__':
         df = concat_folds(fold_dirs)
         # Compute stats and append to stats dataframe
         mae, mean, std = delta_stats(df)
-        stats = stats.append({'sex': sex_group, 'merged': False, 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
+        stats = stats.append({'sex': sex_group, 'predictions': 'original', 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
         # Merge images from same subject and instance
         df_merged = merge_imgs(df, img_col='file', true_col='true', pred_col='pred', delta_col='delta', out_dir=f'results/{sex_group}/', out_nm='true_pred_merged.csv')
         # Compute stats and append to stats dataframe
         mae, mean, std = delta_stats(df_merged)
-        stats = stats.append({'sex': sex_group, 'merged': True, 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
+        stats = stats.append({'sex': sex_group, 'predictions': 'merged', 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
         # Same for other-sex models
         if sex_group != 'both':
             print('Predictions from other-sex-trained models')
@@ -136,10 +137,10 @@ if __name__ == '__main__':
             compare_folds(osm_fold_dirs, out_dir=f'results/{sex_group}/', out_name='osm_fold_stats.csv')
             df = concat_folds(osm_fold_dirs)
             mae, mean, std = delta_stats(df)
-            stats = stats.append({'sex': sex_group+'_osm', 'merged': False, 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
+            stats = stats.append({'sex': sex_group+'_osm', 'predictions': 'original', 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
             df_merged = merge_imgs(df, img_col='file', true_col='true', pred_col='pred', delta_col='delta', out_dir=f'results/{sex_group}/', out_nm='osm_true_pred_merged.csv')
             mae, mean, std = delta_stats(df_merged)
-            stats = stats.append({'sex': sex_group+'_osm', 'merged': True, 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
+            stats = stats.append({'sex': sex_group+'_osm', 'predictions': 'merged', 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
     # Save stats
     stats.to_csv('results/pred_stats.csv', index=False)
     # Plot stats
