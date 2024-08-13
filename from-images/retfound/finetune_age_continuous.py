@@ -194,6 +194,7 @@ class CustImgDataset(Dataset):
         return len(self.img_labels)
 
     def __getitem__(self, idx):
+        img_name = self.img_labels.iloc[idx, 0]
         img_path = os.path.join(self.img_dir, self.img_labels.iloc[idx, 0])
         image = read_image(img_path)
         label = self.img_labels.iloc[idx, 1]
@@ -203,7 +204,7 @@ class CustImgDataset(Dataset):
             image = self.transform(image)
         if self.target_transform:
             label = self.target_transform(label)
-        return image, label
+        return image, label, img_name
     
 
 # Make datasets and loaders
@@ -267,26 +268,30 @@ def make_loader(dataset, train):
     
 
 # Model
-def make_model(device):
+def make_model(device, eval_only=False, ckpt_dir=None):
     model = models_vit.__dict__['vit_large_patch16'](
         num_classes = 1,
         drop_path_rate = cfg.drop_path_rate,
         global_pool = True, # global average pooling is designed to replace fc layers in classical CNNs
         )
-    checkpoint = torch.load(cfg.retfound_ckpt, map_location='cpu')
-    checkpoint_model = checkpoint['model']
-    state_dict = model.state_dict()
-    for k in ['head.weight', 'head.bias']:
-        if k in checkpoint_model and checkpoint_model[k].shape != state_dict[k].shape:
-            print(f"Removing key {k} from pretrained checkpoint")
-            del checkpoint_model[k]
-    interpolate_pos_embed(model, checkpoint_model)
-    msg = model.load_state_dict(checkpoint_model, strict=False)
-    print(msg)
-    # if global_pool True, which is the default here
-    assert set(msg.missing_keys) == {'head.weight', 'head.bias', 'fc_norm.weight', 'fc_norm.bias'}
-    # manually initialize fc layer
-    trunc_normal_(model.head.weight, std=2e-5)
+    if eval_only: # load from saved checkpoint
+        checkpoint = torch.load(ckpt_dir, map_location=device)
+        model.load_state_dict(checkpoint['model'])
+    else: # load pretrained RETFound checkpoint
+        checkpoint = torch.load(cfg.retfound_ckpt, map_location='cpu')
+        checkpoint_model = checkpoint['model']
+        state_dict = model.state_dict()
+        for k in ['head.weight', 'head.bias']:
+            if k in checkpoint_model and checkpoint_model[k].shape != state_dict[k].shape:
+                print(f"Removing key {k} from pretrained checkpoint")
+                del checkpoint_model[k]
+        interpolate_pos_embed(model, checkpoint_model)
+        msg = model.load_state_dict(checkpoint_model, strict=False)
+        print(msg)
+        # If global_pool True, which is the default here
+        assert set(msg.missing_keys) == {'head.weight', 'head.bias', 'fc_norm.weight', 'fc_norm.bias'}
+        # Manually initialize fc layer
+        trunc_normal_(model.head.weight, std=2e-5)
     model.to(device)
     return model
 
@@ -375,29 +380,34 @@ def train_model(model, train_loader, val_loader, optimizer, criterion, device, f
 # Testing
 def test_model(model, test_loader, criterion, device, fold):
     model.eval()
-    # calculate test loss and save true and predicted ages
+    # Initialize test loss and df to store file names, true and predicted values
     test_loss = 0.0
-    true_pred_df = pd.DataFrame({'true': [], 'pred': []})
+    true_pred_df = pd.DataFrame({'file': [], 'true': [], 'pred': []})
+    # Calculate test loss
     with torch.no_grad():
-        for inputs, labels in test_loader:
+        for inputs, labels, file_names in test_loader:
             inputs, labels = inputs.to(device), labels.to(device)
             outputs = model(inputs).to(device)
             loss = criterion(outputs.squeeze(), labels)
             test_loss += loss.item()
-            true_pred_df = pd.concat([true_pred_df, pd.DataFrame(
-                {'true': labels.cpu().numpy(), 'pred': outputs.squeeze().cpu().numpy()}
-                )])
+            # Append file names, true and predicted ages to df
+            batch_df = pd.DataFrame({
+                'file': file_names,
+                'true': labels.cpu().numpy(),
+                'pred': outputs.squeeze().cpu().numpy()
+            })
+            true_pred_df = pd.concat([true_pred_df, batch_df], ignore_index=True)
     test_loss /= len(test_loader)
     print(f'Test Loss: {test_loss:.4f}')
     
-    # save true and predicted ages
+    # Save true and predicted ages
     true_pred_df.to_csv(f'{cfg.out_dir}/fold{fold+1}/{cfg.true_pred_nm}.csv', index=False)
     print(f'True and predicted ages saved to {cfg.out_dir}/fold{fold+1}/{cfg.true_pred_nm}.csv')
     
-    # plot true vs predicted ages
+    # Plot true vs predicted ages
     plt.scatter(true_pred_df['true'], true_pred_df['pred'], alpha=0.5, s=5)
-    plt.plot([true_pred_df.min().min(), true_pred_df.max().max()],
-             [true_pred_df.min().min(), true_pred_df.max().max()], color='red')
+    plt.plot([true_pred_df[['true', 'pred']].min().min(), true_pred_df[['true', 'pred']].max().max()],
+             [true_pred_df[['true', 'pred']].min().min(), true_pred_df[['true', 'pred']].max().max()], color='red')
     plt.xlabel('True age')
     plt.ylabel('Predicted age')
     mae = np.abs(true_pred_df['true'] - true_pred_df['pred']).mean()
@@ -464,15 +474,33 @@ if __name__ == '__main__':
         test_loader = make_loader(test_set, train=False)
         print('Number of images in each set:', len(train_set), len(val_set), len(test_set))
 
-        # Make model, optimizer, criterion
-        model = make_model(device)
-        print(model)
-        optimizer = make_optimizer(model)
-        criterion = make_criterion()
+        if cfg.eval_only:
+            # Eval only (test from saved model)
+            print('Evaluation only')
+            if cfg.other_sex_model_eval:
+                # Load model trained on other sex
+                if cfg.sex_group == 'male':
+                    ckpt_dir = f'{cfg.out_dir.replace("/male", "/female")}/fold{i+1}/checkpoint-best.pth'
+                elif cfg.sex_group == 'female':
+                    ckpt_dir = f'{cfg.out_dir.replace("/female", "/male")}/fold{i+1}/checkpoint-best.pth'
+            else:
+                # Load model trained on same sex
+                ckpt_dir = f'{cfg.out_dir}/fold{i+1}/checkpoint-best.pth'
+            print(f'Loading model from {ckpt_dir}')
+            model = make_model(device, eval_only=True, ckpt_dir=ckpt_dir)
+            criterion = make_criterion()
+            test_loss = test_model(model, test_loader, criterion, device, i)
 
-        # Train, test and save model
-        epoch_loss, val_loss = train_model(model, train_loader, val_loader, optimizer, criterion, device, i)
-        test_loss = test_model(model, test_loader, criterion, device, i)
-        save_model(model, optimizer, epoch_loss, val_loss, test_loss, i)
+        else:
+            # Make model, optimizer, criterion
+            model = make_model(device)
+            print(model)
+            optimizer = make_optimizer(model)
+            criterion = make_criterion()
+
+            # Train, test and save model
+            epoch_loss, val_loss = train_model(model, train_loader, val_loader, optimizer, criterion, device, i)
+            test_loss = test_model(model, test_loader, criterion, device, i)
+            save_model(model, optimizer, epoch_loss, val_loss, test_loss, i)
 
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
