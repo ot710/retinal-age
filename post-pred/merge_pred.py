@@ -1,0 +1,146 @@
+'''
+For each sex group, including predictions based on other-sex models:
+- Compute MAE, mean and std of age delta for each fold
+    - Compare folds
+- Concatenate folds
+    - Compute MAE, mean and std of age delta
+- Merge rows from same subject and instance by averaging predictions
+    - Compute MAE, mean and std of age delta
+    - Save merged data
+- Plot MAE, mean and std of age delta pre- and post-merge for sex groups
+
+Bash command:
+$ nice nohup python3.7 -u merge_pred.py >> ./out/merge_pred.out &
+'''
+
+import os
+import pandas as pd
+import numpy as np
+import seaborn as sns
+import matplotlib.pyplot as plt
+
+
+def compute_delta(df, true_col='true', pred_col='pred', delta_col='delta'):
+    # Compute pred minus true delta for each row
+    df[delta_col] = df[pred_col] - df[true_col]
+    return df
+
+def delta_stats(df, delta_col='delta'):
+    # Compute MAE, mean and std of delta
+    mae = np.abs(df[delta_col]).mean()
+    mean = df[delta_col].mean()
+    std = df[delta_col].std()
+    print(f'MAE = {mae}, delta mean = {mean}, delta std = {std}')
+    return mae, mean, std
+
+def compare_folds(fold_dirs, out_dir='results/', out_name='fold_stats.csv'):
+    # Input a list of file directories, save folds MAE, mean and std to csv
+    stats = []
+    for i, fold_dir in enumerate(fold_dirs):
+        df = pd.read_csv(fold_dir)
+        df = compute_delta(df)
+        print(f'Fold {i+1}')
+        mae, mean, std = delta_stats(df)
+        stats.append((i+1, mae, mean, std))
+    # Save stats to csv
+    stats_df = pd.DataFrame(stats, columns=['fold', 'mae', 'mean', 'std'])
+    os.makedirs(out_dir, exist_ok=True)
+    stats_df.to_csv(f'{out_dir}{out_name}', index=False)
+    print(f'Fold stats saved to {out_dir}{out_name}')
+
+def concat_folds(fold_dirs):
+    # Input a list of file directories, return a concatenated df with delta column
+    dfs = []
+    for fold_dir in fold_dirs:
+        df = pd.read_csv(fold_dir)
+        df = compute_delta(df)
+        dfs.append(df)
+    return pd.concat(dfs)
+
+def merge_imgs(df, img_col='file', true_col='true', pred_col='pred', delta_col='delta', out_dir='results/', out_nm='true_pred_merged.csv'):
+    print('Merging rows from same subject and instance by averaging predictions')
+    # Take only img, true and pred columns
+    df = df[[img_col, true_col, pred_col]]
+    print(f'Original data length: {df.shape[0]}')
+    # Merge rows from same subject and instance by averaging predictions
+    df['eid'] = df[img_col].str.split('_').str[0]
+    df['inst'] = df[img_col].str.split('_').str[2]
+    # Make sure all 'true' values are identical if same eid and instance
+    assert df.groupby(['eid', 'inst'])[true_col].nunique().eq(1).all()
+    # Average predictions
+    df_merged = df.groupby(['eid', 'inst'])[true_col, pred_col].mean().reset_index()
+    # Compute delta
+    df_merged = compute_delta(df_merged)
+    # Save merged data
+    os.makedirs(out_dir, exist_ok=True)
+    df_merged.to_csv(f'{out_dir}{out_nm}', index=False)
+    print(f'Merged data length: {df_merged.shape[0]}')
+    return df_merged
+
+def plot_stats(df, out_dir='plots/', out_nm='pred_stats_barplot.png'):
+    # Plot MAE, mean and std of delta pre- and post-merge by sex groups
+    fig, ax = plt.subplots(1, 3, figsize=(15, 5))
+    sns.barplot(x='sex', y='mae', hue='merged', data=df, ax=ax[0])
+    ax[0].set_title('MAE')
+    ax[0].set_ylabel('Mean |true-pred|')
+    ax[0].get_legend().remove()
+    sns.barplot(x='sex', y='mean_delta', hue='merged', data=df, ax=ax[1])
+    ax[1].set_title('Mean age delta')
+    ax[1].set_ylabel('Mean true-pred')
+    sns.barplot(x='sex', y='std_delta', hue='merged', data=df, ax=ax[2])
+    ax[2].set_title('Standard deviation of age delta')
+    ax[2].set_ylabel('Std of true-pred')
+    ax[2].get_legend().remove()
+    os.makedirs(out_dir, exist_ok=True)
+    plt.tight_layout()
+    plt.savefig(f'{out_dir}{out_nm}')
+    plt.close()
+    print(f'Plot with delta stats saved to {out_dir}{out_nm}')
+
+
+# Run
+if __name__ == '__main__':
+    # Initialize dataframe for stats plot
+    stats = pd.DataFrame(columns=['sex', 'merged', 'mae', 'mean_delta', 'std_delta'])
+    for sex_group in ['both', 'male', 'female']:
+        print(f'\nSex group: {sex_group}')
+        fold_dirs = [
+            f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold1/test_true_pred.csv',
+            f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold2/test_true_pred.csv',
+            f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold3/test_true_pred.csv',
+            f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold4/test_true_pred.csv',
+            f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold5/test_true_pred.csv'
+        ]
+        # Compare folds
+        compare_folds(fold_dirs, out_dir=f'results/{sex_group}/')
+        # Concatenate folds
+        df = concat_folds(fold_dirs)
+        # Compute stats and append to stats dataframe
+        mae, mean, std = delta_stats(df)
+        stats = stats.append({'sex': sex_group, 'merged': False, 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
+        # Merge images from same subject and instance
+        df_merged = merge_imgs(df, img_col='file', true_col='true', pred_col='pred', delta_col='delta', out_dir=f'results/{sex_group}/', out_nm='true_pred_merged.csv')
+        # Compute stats and append to stats dataframe
+        mae, mean, std = delta_stats(df_merged)
+        stats = stats.append({'sex': sex_group, 'merged': True, 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
+        # Same for other-sex models
+        if sex_group != 'both':
+            print('Predictions from other-sex-trained models')
+            osm_fold_dirs = [
+                f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold1/test_osm_true_pred.csv',
+                f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold2/test_osm_true_pred.csv',
+                f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold3/test_osm_true_pred.csv',
+                f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold4/test_osm_true_pred.csv',
+                f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold5/test_osm_true_pred.csv'
+            ]
+            compare_folds(osm_fold_dirs, out_dir=f'results/{sex_group}/', out_name='osm_fold_stats.csv')
+            df = concat_folds(osm_fold_dirs)
+            mae, mean, std = delta_stats(df)
+            stats = stats.append({'sex': sex_group+'_osm', 'merged': False, 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
+            df_merged = merge_imgs(df, img_col='file', true_col='true', pred_col='pred', delta_col='delta', out_dir=f'results/{sex_group}/', out_nm='osm_true_pred_merged.csv')
+            mae, mean, std = delta_stats(df_merged)
+            stats = stats.append({'sex': sex_group+'_osm', 'merged': True, 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
+    # Save stats
+    stats.to_csv('results/pred_stats.csv', index=False)
+    # Plot stats
+    plot_stats(stats)
