@@ -3,19 +3,34 @@
 retfound_dir = '/NVME/decrypted/scratch/olga/RETFound_MAE'
 # Folder with raw cropped retinal images
 data_dir = '/NVME/decrypted/ukbb/fundus/raw/CLRIS_cropped'
-# Annotation file (_qc for QCed images, _all for non-QCed images, opt. prefix female_ or male_)
-# annot_file = '/NVME/decrypted/scratch/olga/data/retinal-age/female_old_eid_age_qc.csv' # brynhild
-annot_file = '/SSD/home/olga/data/retinal-age/old_eid_age_qc.csv' # kriemhild
 sex_group = 'both' # 'female', 'male' or 'both'
 use_qc_imgs = True
+eval_only = True
+other_sex_model_eval = False # default False, if True eval_only must be True
+# Annotation file (_qc for QCed images, _all for non-QCed images, opt. prefix female_ or male_)
+if sex_group == 'both':
+    if use_qc_imgs:
+        annot_file = '/NVME/decrypted/scratch/olga/data/retinal-age/old_eid_age_qc.csv' # brynhild
+        # annot_file = '/SSD/home/olga/data/retinal-age/old_eid_age_qc.csv' # kriemhild
+    else:
+        annot_file = '/NVME/decrypted/scratch/olga/data/retinal-age/old_eid_age_all.csv' # brynhild
+        # annot_file = '/SSD/home/olga/data/retinal-age/old_eid_age_all.csv' # kriemhild
+else:
+    if use_qc_imgs:
+        annot_file = f'/NVME/decrypted/scratch/olga/data/retinal-age/{sex_group}_eid_age_qc.csv' # brynhild
+        # annot_file = f'/SSD/home/olga/data/retinal-age/{sex_group}_eid_age_qc.csv' # kriemhild
+    else:
+        annot_file = f'/NVME/decrypted/scratch/olga/data/retinal-age/{sex_group}_eid_age_all.csv' # brynhild
+        # annot_file = f'/SSD/home/olga/data/retinal-age/{sex_group}_eid_age_all.csv' # kriemhild
 # RETFound pretrained checkpoints
 retfound_ckpt = '/NVME/decrypted/scratch/olga/RETFound_MAE/RETFound_cfp_weights.pth'
 # Folder where new checkpoints, plots and true/pred ages will be saved
-# out_dir = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/female' # brynhild
-out_dir = '/SSD/home/olga/output/retfound/finetune_ukb/age_50ep/both' # kriemhild
-# Plots/files names
+out_dir = f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}' # brynhild
+# out_dir = '/SSD/home/olga/output/retfound/finetune_ukb/age_50ep/{sex_group}' # kriemhild
+
+## Output names
 loss_plot_nm = 'losses'
-true_pred_nm = 'test_true_pred'
+true_pred_nm = 'test_true_pred' # osm = other sex model
 # Plot files format
 plot_fmt = '.png'
 
