@@ -126,7 +126,7 @@ def format_target():
     # 31-0.0: sex
     cols = ['eid', '34-0.0', '52-0.0', '53-0.0', '53-1.0', '31-0.0']
     # Old UKB file
-    df = pd.read_csv('/NVME/decrypted/ukbb/labels/1_data_extraction/ukb34181.csv', usecols=cols)
+    df = pd.read_csv(cfg.ukb_data_dir, usecols=cols)
 
     # Convert to datetime format
     df['53-0.0'] = pd.to_datetime(df['53-0.0'])
@@ -144,17 +144,17 @@ def format_target():
 def create_df():
     if cfg.use_qc_imgs:
         # Images that passed QC
-        qc_df = pd.read_csv('/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/qc/zekavat_centercropped_percentile25.txt', sep = '\t', header=None)
+        qc_df = pd.read_csv(cfg.qc_data_dir, sep = '\t', header=None)
         print(f'{len(qc_df)} images passed QC')
     else:
         # All images
-        if not os.path.isfile('/NVME/decrypted/scratch/olga/data/retinal-age/all_img_names.txt'):
-            image_files = os.listdir(cfg.data_dir)
+        if not os.path.isfile(f'{cfg.data_dir}/all_img_names.txt'):
+            image_files = os.listdir(cfg.cfi_data_dir)
             image_files = [f for f in image_files if f.endswith('.png')]
-            with open('/NVME/decrypted/scratch/olga/data/retinal-age/all_img_names.txt', 'w') as f:
+            with open(f'{cfg.data_dir}/all_img_names.txt', 'w') as f:
                 for item in image_files:
                     f.write("%s\n" % item)
-        qc_df = pd.read_csv('/NVME/decrypted/scratch/olga/data/retinal-age/all_img_names.txt', header=None)
+        qc_df = pd.read_csv(f'{cfg.data_dir}/all_img_names.txt', header=None)
 
     qc_df['eid'] = qc_df[0].apply(lambda x: int(x.split('_')[0]))
     qc_df['instance'] = qc_df[0].apply(lambda x: int(x.split('_')[2]))
@@ -236,8 +236,8 @@ def get_data():
             annotation_file = cfg.annot_file.replace('_all', '_'+str(cfg.poc_n))
     else:
         annotation_file = cfg.annot_file
-    train_dataset = CustImgDataset(annotations_file=annotation_file, img_dir=cfg.data_dir, transform=train_transform)
-    test_dataset = CustImgDataset(annotations_file=annotation_file, img_dir=cfg.data_dir, transform=test_transform)
+    train_dataset = CustImgDataset(annotations_file=annotation_file, img_dir=cfg.cfi_data_dir, transform=train_transform)
+    test_dataset = CustImgDataset(annotations_file=annotation_file, img_dir=cfg.cfi_data_dir, transform=test_transform)
     set_seed(42)
     train_fold0, train_fold1, train_fold2, train_fold3, train_fold4 = random_split(train_dataset, [0.2, 0.2, 0.2, 0.2, 0.2])
     set_seed(42)

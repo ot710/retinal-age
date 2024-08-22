@@ -1,8 +1,14 @@
 ## Directories
 # RETFound fork directory
 retfound_dir = '/NVME/decrypted/scratch/olga/RETFound_MAE'
+# File with old UKB data extraction
+ukb_data_dir = '/NVME/decrypted/ukbb/labels/1_data_extraction/ukb34181.csv'
 # Folder with raw cropped retinal images
-data_dir = '/NVME/decrypted/ukbb/fundus/raw/CLRIS_cropped'
+cfi_data_dir = '/NVME/decrypted/ukbb/fundus/raw/CLRIS_cropped'
+# File with QCed eids
+qc_data_dir = '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/qc/zekavat_centercropped_percentile25.txt'
+# My data directory
+data_dir = '/NVME/decrypted/scratch/olga/data/retinal-age'
 sex_group = 'both' # 'female', 'male' or 'both'
 use_qc_imgs = True
 eval_only = True
@@ -10,20 +16,20 @@ other_sex_model_eval = False # default False, if True eval_only must be True
 # Annotation file (_qc for QCed images, _all for non-QCed images, opt. prefix female_ or male_)
 if sex_group == 'both':
     if use_qc_imgs:
-        annot_file = '/NVME/decrypted/scratch/olga/data/retinal-age/old_eid_age_qc.csv' # brynhild
+        annot_file = f'{data_dir}/old_eid_age_qc.csv' # brynhild
         # annot_file = '/SSD/home/olga/data/retinal-age/old_eid_age_qc.csv' # kriemhild
     else:
-        annot_file = '/NVME/decrypted/scratch/olga/data/retinal-age/old_eid_age_all.csv' # brynhild
+        annot_file = f'{data_dir}/old_eid_age_all.csv' # brynhild
         # annot_file = '/SSD/home/olga/data/retinal-age/old_eid_age_all.csv' # kriemhild
 else:
     if use_qc_imgs:
-        annot_file = f'/NVME/decrypted/scratch/olga/data/retinal-age/{sex_group}_eid_age_qc.csv' # brynhild
+        annot_file = f'{data_dir}/{sex_group}_eid_age_qc.csv' # brynhild
         # annot_file = f'/SSD/home/olga/data/retinal-age/{sex_group}_eid_age_qc.csv' # kriemhild
     else:
-        annot_file = f'/NVME/decrypted/scratch/olga/data/retinal-age/{sex_group}_eid_age_all.csv' # brynhild
+        annot_file = f'{data_dir}/{sex_group}_eid_age_all.csv' # brynhild
         # annot_file = f'/SSD/home/olga/data/retinal-age/{sex_group}_eid_age_all.csv' # kriemhild
 # RETFound pretrained checkpoints
-retfound_ckpt = '/NVME/decrypted/scratch/olga/RETFound_MAE/RETFound_cfp_weights.pth'
+retfound_ckpt = retfound_dir+'/RETFound_cfp_weights.pth'
 # Folder where new checkpoints, plots and true/pred ages will be saved
 out_dir = f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}' # brynhild
 # out_dir = '/SSD/home/olga/output/retfound/finetune_ukb/age_50ep/{sex_group}' # kriemhild
