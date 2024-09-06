@@ -2,14 +2,16 @@
 # RETFound fork directory
 retfound_dir = '/NVME/decrypted/scratch/olga/RETFound_MAE'
 # File with old UKB data extraction
-ukb_data_dir = '/NVME/decrypted/ukbb/labels/1_data_extraction/ukb34181.csv'
+ukb_data_path = '/NVME/decrypted/ukbb/labels/1_data_extraction/ukb34181.csv'
+# Covariate file with sex inconsistency data
+sex_cov_data_path = '/NVME/decrypted/scratch/2024_05_03_covariates.csv'
 # Folder with raw cropped retinal images
 cfi_data_dir = '/NVME/decrypted/ukbb/fundus/raw/CLRIS_cropped'
 # File with QCed eids
-qc_data_dir = '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/qc/zekavat_centercropped_percentile25.txt'
+qc_data_path = '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/qc/zekavat_centercropped_percentile25.txt'
 # My data directory
 data_dir = '/NVME/decrypted/scratch/olga/data/retinal-age'
-sex_group = 'both' # 'female', 'male' or 'both'
+sex_group = 'male' # 'female', 'male' or 'both'
 use_qc_imgs = True
 eval_only = True
 other_sex_model_eval = False # default False, if True eval_only must be True
@@ -23,11 +25,11 @@ if sex_group == 'both':
         # annot_file = '/SSD/home/olga/data/retinal-age/old_eid_age_all.csv' # kriemhild
 else:
     if use_qc_imgs:
-        annot_file = f'{data_dir}/{sex_group}_eid_age_qc.csv' # brynhild
-        # annot_file = f'/SSD/home/olga/data/retinal-age/{sex_group}_eid_age_qc.csv' # kriemhild
+        annot_file = f'{data_dir}/{sex_group}_old_eid_age_qc.csv' # brynhild
+        # annot_file = f'/SSD/home/olga/data/retinal-age/{sex_group}_old_eid_age_qc.csv' # kriemhild
     else:
-        annot_file = f'{data_dir}/{sex_group}_eid_age_all.csv' # brynhild
-        # annot_file = f'/SSD/home/olga/data/retinal-age/{sex_group}_eid_age_all.csv' # kriemhild
+        annot_file = f'{data_dir}/{sex_group}_old_eid_age_all.csv' # brynhild
+        # annot_file = f'/SSD/home/olga/data/retinal-age/{sex_group}_old_eid_age_all.csv' # kriemhild
 # RETFound pretrained checkpoints
 retfound_ckpt = retfound_dir+'/RETFound_cfp_weights.pth'
 # Folder where new checkpoints, plots and true/pred ages will be saved
