@@ -126,7 +126,7 @@ def format_target():
     # 31-0.0: sex
     cols = ['eid', '34-0.0', '52-0.0', '53-0.0', '53-1.0', '31-0.0']
     # Old UKB file
-    df = pd.read_csv(cfg.ukb_data_dir, usecols=cols)
+    df = pd.read_csv(cfg.ukb_data_path, usecols=cols)
 
     # Convert to datetime format
     df['53-0.0'] = pd.to_datetime(df['53-0.0'])
@@ -141,10 +141,18 @@ def format_target():
     
     return df[['eid', 'age_00', 'age_01', 'sex']]
 
+def get_inconsistent_sex_eids(cov_file):
+    # Output a list of inconsistent sex eids (old eid if output_old_eid=True, new eid otherwise)
+    cov_df = pd.read_csv(cov_file, usecols=['eid', 'sex', 'Aneuploidy', 'Genetic_Sex'])
+    inc_sex_list = cov_df.loc[
+        (cov_df['Aneuploidy']==1) | (cov_df['Genetic_Sex']!=cov_df['sex']), 'eid'].to_list()
+    print(f'{len(inc_sex_list)} inconsistent sex individuals found')
+    return inc_sex_list
+
 def create_df():
     if cfg.use_qc_imgs:
         # Images that passed QC
-        qc_df = pd.read_csv(cfg.qc_data_dir, sep = '\t', header=None)
+        qc_df = pd.read_csv(cfg.qc_data_path, sep = '\t', header=None)
         print(f'{len(qc_df)} images passed QC')
     else:
         # All images
@@ -170,10 +178,16 @@ def create_df():
     print('merged', df.shape)
     df.loc[df['instance']==0, 'age'] = df['age_00']
     df.loc[df['instance']==1, 'age'] = df['age_01']
-    if cfg.sex_group == 'female':
-        df = df.loc[df['sex']==0]
-    elif cfg.sex_group == 'male':
-        df = df.loc[df['sex']==1]
+    if cfg.sex_group != 'both':
+        inc_sex_eids = get_inconsistent_sex_eids(cfg.sex_cov_data_path)
+        if cfg.sex_group == 'female':
+            print('females pre-filter', df.loc[df['sex']==0].shape)
+            print(f"{len(df.loc[(df['sex']==0) & (df['eid'].isin(inc_sex_eids))])} images from self-reported females with inconsistent sex removed")
+            df = df.loc[(df['sex']==0) & (~df['eid'].isin(inc_sex_eids))]
+        elif cfg.sex_group == 'male':
+            print('males pre-filter', df.loc[df['sex']==1].shape)
+            print(f"{len(df.loc[(df['sex']==1) & (df['eid'].isin(inc_sex_eids))])} images from self-reported males with inconsistent sex removed")
+            df = df.loc[(df['sex']==1) & (~df['eid'].isin(inc_sex_eids))]
     df = df.drop(columns=['eid', 'instance', 'age_00', 'age_01', 'sex'])
     print('final', df.shape)
 
@@ -325,12 +339,26 @@ def make_criterion():
     elif cfg.criterion == 'mse':
         return nn.MSELoss()
 
+# Save model
+def save_model(model, optimizer, epoch, train_loss, val_loss, fold):
+    # Save model and optimizer
+    torch.save({
+        'model': model.state_dict(),
+        'optimizer': optimizer.state_dict(),
+        'epoch': epoch,
+        'total_n_epochs': cfg.epochs,
+        'best_model_train_loss': train_loss,
+        'best_model_val_loss': val_loss
+        },
+        f'{cfg.out_dir}/fold{fold+1}/checkpoint-best.pth')
+    print(f'Model saved to {cfg.out_dir}/fold{fold+1}/checkpoint-best.pth')
 
 # Training
 def train_model(model, train_loader, val_loader, optimizer, criterion, device, fold):
     set_seed(42)
     train_losses = []
     val_losses = []
+    min_val_loss = float('inf')
     for epoch in range(cfg.epochs):
         model.train()
         running_loss = 0.0
@@ -362,6 +390,11 @@ def train_model(model, train_loader, val_loader, optimizer, criterion, device, f
         val_loss /= len(val_loader)
         val_losses.append(val_loss)
         print(f'\tValidation Loss: {val_loss:.4f}')
+
+        # Save best model
+        if val_loss < min_val_loss:
+            min_val_loss = val_loss
+            save_model(model, optimizer, epoch, epoch_loss, val_loss, fold)
     
     # Plot losses from epoch 3 onwards
     plt.plot(train_losses[3:], label='Training loss')
@@ -373,8 +406,6 @@ def train_model(model, train_loader, val_loader, optimizer, criterion, device, f
     plt.savefig(f'{cfg.out_dir}/fold{fold+1}/{cfg.loss_plot_nm}{cfg.plot_fmt}')
     print(f'Loss plot saved to {cfg.out_dir}/fold{fold+1}/{cfg.loss_plot_nm}{cfg.plot_fmt}')
     plt.close()
-        
-    return epoch_loss, val_loss
 
 
 # Testing
@@ -418,23 +449,6 @@ def test_model(model, test_loader, criterion, device, fold):
     plt.savefig(f'{cfg.out_dir}/fold{fold+1}/{cfg.true_pred_nm}{cfg.plot_fmt}')
     print(f'True vs predicted plot saved to {cfg.out_dir}/fold{fold+1}/{cfg.true_pred_nm}{cfg.plot_fmt}')
     plt.close()
-    
-    return test_loss
-
-
-# Save model
-def save_model(model, optimizer, train_loss, val_loss, test_loss, fold):
-    # Save model and optimizer
-    torch.save({
-        'model': model.state_dict(),
-        'optimizer': optimizer.state_dict(),
-        'epoch': cfg.epochs,
-        'final_train_loss': train_loss,
-        'final_val_loss': val_loss,
-        'test_loss': test_loss
-        },
-        f'{cfg.out_dir}/fold{fold+1}/checkpoint-best.pth')
-    print(f'Model saved to {cfg.out_dir}/fold{fold+1}/checkpoint-best.pth')
 
 
 if __name__ == '__main__':
@@ -489,7 +503,7 @@ if __name__ == '__main__':
             print(f'Loading model from {ckpt_dir}')
             model = make_model(device, eval_only=True, ckpt_dir=ckpt_dir)
             criterion = make_criterion()
-            test_loss = test_model(model, test_loader, criterion, device, i)
+            test_model(model, test_loader, criterion, device, i)
 
         else:
             # Make model, optimizer, criterion
@@ -499,8 +513,7 @@ if __name__ == '__main__':
             criterion = make_criterion()
 
             # Train, test and save model
-            epoch_loss, val_loss = train_model(model, train_loader, val_loader, optimizer, criterion, device, i)
-            test_loss = test_model(model, test_loader, criterion, device, i)
-            save_model(model, optimizer, epoch_loss, val_loss, test_loss, i)
+            train_model(model, train_loader, val_loader, optimizer, criterion, device, i)
+            test_model(model, test_loader, criterion, device, i)
 
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
