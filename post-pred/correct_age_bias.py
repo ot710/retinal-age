@@ -1,7 +1,7 @@
 '''
 Correct for regression-to-the-mean bias in predicted age.
 - Plot predicted age against true age before correction
-- Correct for regression-to-the-mean bias using 3 methods: Cole, Beheshti, de Lange
+- Correct for regression-to-the-mean bias using 2 (or 3) methods: Cole, Beheshti, (de Lange)
 - Plot corrected predicted age against true age
 - Plot delta stats after correction (and save updated stats)
 
@@ -52,7 +52,7 @@ def reg2mean_bias_corr(df, reg_df, method, zhang_corr=False, out_dir='results/',
     # Correct for regression-to-the-mean bias, save corrected predicted age and delta
     # df is the one we want to correct
     # reg_df is the one the model was trained on
-    # (df and reg_df are different only when correcting other-sex-trained models)
+    # (df and reg_df are different only for other-sex-trained models)
     if method == 'cole':
         intercept, slope = get_corr_params(reg_df, true_col, pred_col)
         df[corr_pred_col] = (df[pred_col] - intercept) / slope
@@ -61,7 +61,7 @@ def reg2mean_bias_corr(df, reg_df, method, zhang_corr=False, out_dir='results/',
         intercept, slope = get_corr_params(reg_df, true_col, delta_col)
         df[corr_delta_col] = df[pred_col] - ((slope + 1) * df[true_col] + intercept)
         df[corr_pred_col] = df[true_col] + df[corr_delta_col]
-    elif method == 'delange':
+    elif method == 'delange': # this gives identical values to Beheshti's method
         intercept, slope = get_corr_params(reg_df, true_col, pred_col)
         df[corr_delta_col] = df[pred_col] - (slope * df[true_col] + intercept)
         df[corr_pred_col] = df[true_col] + df[corr_delta_col]
@@ -83,7 +83,7 @@ if __name__ == '__main__':
         # Plot before correction
         plot_true_vs_pred(df, out_dir=f'plots/{sex_group}/')
         print(f'Before correction: plot saved to plots/{sex_group}/')
-        for method in ['cole', 'beheshti', 'delange']:
+        for method in ['cole', 'beheshti']:#, 'delange']:
             # Correction
             df_corr = reg2mean_bias_corr(df, df, method=method, zhang_corr=False, out_dir=f'results/{sex_group}/', out_name=f'true_pred_{method}.csv', true_col='true', pred_col='pred', delta_col='delta', corr_pred_col=f'pred_{method}', corr_delta_col=f'delta_{method}')
             plot_true_vs_pred(df_corr, out_dir=f'plots/{sex_group}/', out_name=f'true_pred_{method}_regplot.png', title=f'True vs predicted ages after correction ({method} method)', true_col='true', pred_col=f'pred_{method}')
@@ -98,7 +98,7 @@ if __name__ == '__main__':
             if sex_group == 'female': other_sex = 'male'
             elif sex_group == 'male': other_sex = 'female'
             reg_df = pd.read_csv(f'/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/{other_sex}/true_pred_merged.csv')
-            for method in ['cole', 'beheshti', 'delange']:
+            for method in ['cole', 'beheshti']:#, 'delange']:
                 osm_df_corr = reg2mean_bias_corr(osm_df, reg_df, method=method, zhang_corr=False, out_dir=f'results/{sex_group}/', out_name=f'osm_true_pred_{method}.csv', true_col='true', pred_col='pred', delta_col='delta', corr_pred_col=f'pred_{method}', corr_delta_col=f'delta_{method}')
                 plot_true_vs_pred(osm_df_corr, out_dir=f'plots/{sex_group}/', out_name=f'osm_true_pred_{method}_regplot.png', title=f'True vs predicted ages after correction ({method} method)', true_col='true', pred_col=f'pred_{method}')
                 mae, mean, std = mp.delta_stats(osm_df_corr, delta_col=f'delta_{method}')
