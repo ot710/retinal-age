@@ -1,7 +1,8 @@
 '''
+THIS WAS INTEGRATED TO THE MAIN SCRIPT (FINETUNE_AGE_CONTINUOUS.PY) -> DELETE IT
 Create age-matched male and female cohorts by recursive search within caliper
 Matched ids are saved in the format 'eid_instance' in a .csv file
-Run this script before running correct_age_bias.py
+Run this script before fine-tuning sex-specific models
 Note: This script takes a long time to run (~24h), should be optimized if needs to be re-run
 
 Bash command:
@@ -12,10 +13,23 @@ import pandas as pd
 import numpy as np
 import datetime
 
+def get_inconsistent_sex_ids(cov_file):
+    # Output a list of inconsistent sex ids in string format
+    cov_df = pd.read_csv(cov_file, usecols=['eid', 'sex', 'Aneuploidy', 'Genetic_Sex'])
+    inc_sex_list = cov_df.loc[
+        (cov_df['Aneuploidy']==1) | (cov_df['Genetic_Sex']!=cov_df['sex']), 'eid'].tolist()
+    print(f'{len(inc_sex_list)} inconsistent sex individuals found')
+    return inc_sex_list
+
 def age_match(df1, df2, id_col='eid', inst_col='inst', age_col='true', caliper=0.1):
     '''
     Input two dataframes, return two lists of ids with matched ages
     '''
+     # Inconsistent sex ids (remove from df1 and df2)
+    inc_sex_ids = get_inconsistent_sex_ids(cfg.sex_cov_data_path)
+    df1 = df1[~df1[id_col].isin(inc_sex_ids)]
+    df2 = df2[~df2[id_col].isin(inc_sex_ids)]
+
     # Concatenate id and instance columns
     df1[id_col] = df1[id_col].astype(str) + '_' + df1[inst_col].astype(str)
     df2[id_col] = df2[id_col].astype(str) + '_' + df2[inst_col].astype(str)
