@@ -1,5 +1,6 @@
 '''
 For each sex group, including predictions based on other-sex models:
+- Compute age delta for each fold
 - Compute MAE, mean and std of age delta for each fold
     - Compare folds
 - Concatenate folds
@@ -34,8 +35,10 @@ def delta_stats(df, delta_col='delta'):
     print(f'MAE = {mae}, delta mean = {mean}, delta std = {std}')
     return mae, mean, std
 
-def compare_folds(fold_dirs, out_dir='results/', out_name='fold_stats.csv'):
-    # Input a list of file directories, save folds MAE, mean and std to csv
+def compare_folds(fold_dirs, sex_group, out_name='fold_comparison'):
+    # Input a list of file directories
+    # Plot MAE with std as error bars for each fold
+    # Save folds MAE, mean and std to csv
     stats = []
     for i, fold_dir in enumerate(fold_dirs):
         df = pd.read_csv(fold_dir)
@@ -43,11 +46,22 @@ def compare_folds(fold_dirs, out_dir='results/', out_name='fold_stats.csv'):
         print(f'Fold {i+1}')
         mae, mean, std = delta_stats(df)
         stats.append((i+1, mae, mean, std))
+    # Plot MAE with std as error bars
+    fig, ax = plt.subplots()
+    stats = np.array(stats)
+    ax.errorbar(stats[:, 0], stats[:, 1], yerr=stats[:, 3], fmt='o')
+    ax.set_title('MAE with std for each fold')
+    ax.set_xlabel('Fold')
+    ax.set_ylabel('MAE')
+    os.makedirs(f'plots/{sex_group}/', exist_ok=True)
+    plt.savefig(f'plots/{sex_group}/{out_name}.png')
+    plt.close()
+    print(f'Fold MAE with std plot saved to plots/{sex_group}/{out_name}.png')
     # Save stats to csv
     stats_df = pd.DataFrame(stats, columns=['fold', 'mae', 'mean', 'std'])
-    os.makedirs(out_dir, exist_ok=True)
-    stats_df.to_csv(f'{out_dir}{out_name}', index=False)
-    print(f'Fold stats saved to {out_dir}{out_name}')
+    os.makedirs(f'results/{sex_group}/', exist_ok=True)
+    stats_df.to_csv(f'results/{sex_group}/{out_name}.csv', index=False)
+    print(f'Fold stats saved to results/{sex_group}/{out_name}.csv')
 
 def concat_folds(fold_dirs):
     # Input a list of file directories, return a concatenated df with delta column
@@ -117,7 +131,7 @@ if __name__ == '__main__':
             f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold5/test_true_pred.csv'
         ]
         # Compare folds
-        compare_folds(fold_dirs, out_dir=f'results/{sex_group}/')
+        compare_folds(fold_dirs, sex_group)
         # Concatenate folds
         df = concat_folds(fold_dirs)
         # Compute stats and append to stats dataframe
@@ -138,7 +152,7 @@ if __name__ == '__main__':
                 f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold4/test_osm_true_pred.csv',
                 f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold5/test_osm_true_pred.csv'
             ]
-            compare_folds(osm_fold_dirs, out_dir=f'results/{sex_group}/', out_name='osm_fold_stats.csv')
+            compare_folds(osm_fold_dirs, sex_group, out_name='osm_fold_comparison')
             df = concat_folds(osm_fold_dirs)
             mae, mean, std = delta_stats(df)
             stats = stats.append({'sex': sex_group+'_osm', 'predictions': 'original', 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
