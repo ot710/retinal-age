@@ -36,64 +36,6 @@ from torchvision.io import read_image
 # Plotting
 import matplotlib.pyplot as plt
 
-# For random split using fractions in torch 1.8
-import math
-from torch import default_generator, randperm
-from torch._utils import _accumulate
-from torch.utils.data.dataset import Subset
-import warnings
-
-# Random split code from torch 2.3
-def random_split(dataset, lengths, generator=default_generator):
-    r"""
-    Randomly split a dataset into non-overlapping new datasets of given lengths.
-
-    If a list of fractions that sum up to 1 is given,
-    the lengths will be computed automatically as
-    floor(frac * len(dataset)) for each fraction provided.
-
-    After computing the lengths, if there are any remainders, 1 count will be
-    distributed in round-robin fashion to the lengths
-    until there are no remainders left.
-
-    Optionally fix the generator for reproducible results, e.g.:
-
-    >>> random_split(range(10), [3, 7], generator=torch.Generator().manual_seed(42))
-    >>> random_split(range(30), [0.3, 0.3, 0.4], generator=torch.Generator(
-    ...   ).manual_seed(42))
-
-    Args:
-        dataset (Dataset): Dataset to be split
-        lengths (sequence): lengths or fractions of splits to be produced
-        generator (Generator): Generator used for the random permutation.
-    """
-    if math.isclose(sum(lengths), 1) and sum(lengths) <= 1:
-        subset_lengths: List[int] = []
-        for i, frac in enumerate(lengths):
-            if frac < 0 or frac > 1:
-                raise ValueError(f"Fraction at index {i} is not between 0 and 1")
-            n_items_in_split = int(
-                math.floor(len(dataset) * frac)  # type: ignore[arg-type]
-            )
-            subset_lengths.append(n_items_in_split)
-        remainder = len(dataset) - sum(subset_lengths)  # type: ignore[arg-type]
-        # add 1 to all the lengths in round-robin fashion until the remainder is 0
-        for i in range(remainder):
-            idx_to_add_at = i % len(subset_lengths)
-            subset_lengths[idx_to_add_at] += 1
-        lengths = subset_lengths
-        for i, length in enumerate(lengths):
-            if length == 0:
-                warnings.warn(f"Length of split at index {i} is 0. "
-                              f"This might result in an empty dataset.")
-
-    # Cannot verify that dataset is Sized
-    if sum(lengths) != len(dataset):    # type: ignore[arg-type]
-        raise ValueError("Sum of input lengths does not equal the length of the input dataset!")
-
-    indices = randperm(sum(lengths), generator=generator).tolist()  # type: ignore[call-overload]
-    return [Subset(dataset, indices[offset - length : offset]) for offset, length in zip(_accumulate(lengths), lengths)]
-
 
 # Set seed and device
 def set_seed(seed):
@@ -141,13 +83,71 @@ def format_target():
     
     return df[['eid', 'age_00', 'age_01', 'sex']]
 
-def get_inconsistent_sex_eids(cov_file):
-    # Output a list of inconsistent sex eids (old eid if output_old_eid=True, new eid otherwise)
+def get_inconsistent_sex_ids(cov_file):
+    # Output a list of inconsistent sex ids in string format
     cov_df = pd.read_csv(cov_file, usecols=['eid', 'sex', 'Aneuploidy', 'Genetic_Sex'])
     inc_sex_list = cov_df.loc[
-        (cov_df['Aneuploidy']==1) | (cov_df['Genetic_Sex']!=cov_df['sex']), 'eid'].to_list()
+        (cov_df['Aneuploidy']==1) | (cov_df['Genetic_Sex']!=cov_df['sex']), 'eid'].tolist()
     print(f'{len(inc_sex_list)} inconsistent sex individuals found')
     return inc_sex_list
+
+def age_match(df1, df2, id_col='eid', inst_col='instance', age_col='age', caliper=0.1):
+    '''
+    Input two dataframes, return two lists of ids with matched ages
+    df1: male (or smaller group)
+    df2: female (or larger group)
+    '''
+
+    # Concatenate id and instance columns
+    df1[id_col] = df1[id_col].astype(str) + '_' + df1[inst_col].astype(str)
+    df2[id_col] = df2[id_col].astype(str) + '_' + df2[inst_col].astype(str)
+
+    # Match ids
+    ids1 = df1[id_col].unique()
+    print(f'df1 has {len(ids1)} unique ids')
+    ids2 = df2[id_col].unique()
+    print(f'df2 has {len(ids2)} unique ids')
+    matched_ids1 = []
+    matched_ids2 = []
+    print(f'Matching ids on column "{age_col}" with caliper of {caliper} year ...')
+    for i, id1 in enumerate(ids1):
+        if i % 1000 == 0:
+            now = datetime.datetime.now()
+            print(now.strftime("%Y-%m-%d %H:%M:%S"))
+            print(f'{i} ids processed')
+            print(f'\t{len(matched_ids1)} ids matched')
+        age1 = df1[df1[id_col] == id1][age_col].values[0]
+        for id2 in ids2:
+            age2 = df2[df2[id_col] == id2][age_col].values[0]
+            if abs(age1 - age2) <= caliper:
+                matched_ids1.append(id1)
+                matched_ids2.append(id2)
+                # Remove id2 from ids2 to avoid matching it again
+                ids2 = ids2[ids2 != id2]
+                break
+    print(f'Done matching: {len(matched_ids1)} ids matched')
+    return matched_ids1, matched_ids2
+
+def save_matched_ids(matched_ids1, matched_ids2, out_path):
+    # Save matched ids in a .csv file
+    matched_ids = pd.DataFrame({'male': matched_ids1, 'female': matched_ids2})
+    matched_ids.to_csv(out_path, index=False)
+    print(f'Matched ids saved to {out_path}')
+    return matched_ids
+
+def id_random_split(df, n_folds=5):
+    # Split unique eids into 5 folds
+    eids = df['eid'].unique()
+    np.random.shuffle(eids)
+    folds = np.array_split(eids, n_folds)
+    # Dictionary to map each eid to a fold
+    eid_to_fold = {}
+    for fold_index, fold in enumerate(folds):
+        for eid in fold:
+            eid_to_fold[eid] = fold_index
+    # Map this back to df
+    df['fold'] = df['eid'].map(eid_to_fold)
+    return df
 
 def create_df():
     if cfg.use_qc_imgs:
@@ -179,15 +179,28 @@ def create_df():
     df.loc[df['instance']==0, 'age'] = df['age_00']
     df.loc[df['instance']==1, 'age'] = df['age_01']
     if cfg.sex_group != 'both':
-        inc_sex_eids = get_inconsistent_sex_eids(cfg.sex_cov_data_path)
+        # Remove inconsistent sex ids
+        inc_sex_ids = get_inconsistent_sex_ids(cfg.sex_cov_data_path)
+        df = df[~df['eid'].isin(inc_sex_ids)]
+        # Create age-matched cohorts if doesn't already exist
+        if not os.path.isfile(cfg.age_matched_sexes_path):
+            matched_ids1, matched_ids2 = age_match(df.loc[df['sex']==1], df.loc[df['sex']==0])
+            matched_ids = save_matched_ids(matched_ids1, matched_ids2, cfg.age_matched_sexes_path)
+        else:
+            matched_ids = pd.read_csv(cfg.age_matched_sexes_path)
         if cfg.sex_group == 'female':
-            print('females pre-filter', df.loc[df['sex']==0].shape)
-            print(f"{len(df.loc[(df['sex']==0) & (df['eid'].isin(inc_sex_eids))])} images from self-reported females with inconsistent sex removed")
-            df = df.loc[(df['sex']==0) & (~df['eid'].isin(inc_sex_eids))]
+            print('females pre-matching', df.loc[df['sex']==0].shape)
+            df = df[df['sex']==0]
+            df['female'] = df['eid'].astype(str) + '_' + df['instance'].astype(str)
+            df = df.merge(matched_ids['female'], how='right').drop(columns=['female'])  
         elif cfg.sex_group == 'male':
-            print('males pre-filter', df.loc[df['sex']==1].shape)
-            print(f"{len(df.loc[(df['sex']==1) & (df['eid'].isin(inc_sex_eids))])} images from self-reported males with inconsistent sex removed")
-            df = df.loc[(df['sex']==1) & (~df['eid'].isin(inc_sex_eids))]
+            print('males pre-matching', df.loc[df['sex']==1].shape)
+            df = df[df['sex']==1]
+            df['male'] = df['eid'].astype(str) + '_' + df['instance'].astype(str)
+            df = df.merge(matched_ids['male'], how='right').drop(columns=['male'])
+    df = id_random_split(df)
+    print('Size of each fold:')
+    print(df['fold'].value_counts())    
     df = df.drop(columns=['eid', 'instance', 'age_00', 'age_01', 'sex'])
     print('final', df.shape)
 
@@ -220,6 +233,9 @@ class CustImgDataset(Dataset):
             label = self.target_transform(label)
         return image, label, img_name
     
+    def get_fold(self, idx):
+        return self.img_labels.iloc[idx, 2]
+    
 
 # Make datasets and loaders
 def get_data():
@@ -238,7 +254,7 @@ def get_data():
         transforms.Normalize(mean=[0.485, 0.456, 0.406],
                              std=[0.229, 0.224, 0.225])
     ])
-    # Training (with augmentation), validation (without augmentation) and test sets
+    # Define annotation file
     if cfg.poc:
         # Proof-of-concept (reduced dataset): read first n lines and save as .csv
         poc_annotation_file = pd.read_csv(cfg.annot_file, nrows=cfg.poc_n+1)
@@ -250,27 +266,46 @@ def get_data():
             annotation_file = cfg.annot_file.replace('_all', '_'+str(cfg.poc_n))
     else:
         annotation_file = cfg.annot_file
-    train_dataset = CustImgDataset(annotations_file=annotation_file, img_dir=cfg.cfi_data_dir, transform=train_transform)
-    test_dataset = CustImgDataset(annotations_file=annotation_file, img_dir=cfg.cfi_data_dir, transform=test_transform)
-    set_seed(42)
-    train_fold0, train_fold1, train_fold2, train_fold3, train_fold4 = random_split(train_dataset, [0.2, 0.2, 0.2, 0.2, 0.2])
-    set_seed(42)
-    test_fold0, test_fold1, test_fold2, test_fold3, test_fold4 = random_split(test_dataset, [0.2, 0.2, 0.2, 0.2, 0.2])
-    train_set0 = torch.utils.data.ConcatDataset([train_fold0, train_fold1, train_fold2])
-    train_set1 = torch.utils.data.ConcatDataset([train_fold1, train_fold2, train_fold3])
-    train_set2 = torch.utils.data.ConcatDataset([train_fold2, train_fold3, train_fold4])
-    train_set3 = torch.utils.data.ConcatDataset([train_fold3, train_fold4, train_fold0])
-    train_set4 = torch.utils.data.ConcatDataset([train_fold4, train_fold0, train_fold1])
-    val_set0 = test_fold3
-    val_set1 = test_fold4
-    val_set2 = test_fold0
-    val_set3 = test_fold1
-    val_set4 = test_fold2
-    test_set0 = test_fold4
-    test_set1 = test_fold0
-    test_set2 = test_fold1
-    test_set3 = test_fold2
-    test_set4 = test_fold3
+
+    dataset = CustImgDataset(annotations_file=annotation_file, img_dir=cfg.cfi_data_dir)
+
+    # Function to filter dataset by fold
+    def get_fold_dataset(dataset, fold, transform):
+        indices = [i for i in range(len(dataset)) if dataset.get_fold(i) == fold]
+        return torch.utils.data.Subset(CustImgDataset(annotations_file=cfg.annot_file, img_dir=cfg.cfi_data_dir, transform=transform), indices)
+
+    # Get train, validation and test datasets using fold information
+    train_set0 = torch.utils.data.ConcatDataset([get_fold_dataset(dataset, fold=0, transform=train_transform),
+                                                 get_fold_dataset(dataset, fold=1, transform=train_transform),
+                                                 get_fold_dataset(dataset, fold=2, transform=train_transform)])
+
+    train_set1 = torch.utils.data.ConcatDataset([get_fold_dataset(dataset, fold=1, transform=train_transform),
+                                                 get_fold_dataset(dataset, fold=2, transform=train_transform),
+                                                 get_fold_dataset(dataset, fold=3, transform=train_transform)])
+
+    train_set2 = torch.utils.data.ConcatDataset([get_fold_dataset(dataset, fold=2, transform=train_transform),
+                                                 get_fold_dataset(dataset, fold=3, transform=train_transform),
+                                                 get_fold_dataset(dataset, fold=4, transform=train_transform)])
+
+    train_set3 = torch.utils.data.ConcatDataset([get_fold_dataset(dataset, fold=3, transform=train_transform),
+                                                 get_fold_dataset(dataset, fold=4, transform=train_transform),
+                                                 get_fold_dataset(dataset, fold=0, transform=train_transform)])
+
+    train_set4 = torch.utils.data.ConcatDataset([get_fold_dataset(dataset, fold=4, transform=train_transform),
+                                                 get_fold_dataset(dataset, fold=0, transform=train_transform),
+                                                 get_fold_dataset(dataset, fold=1, transform=train_transform)])
+    # Test transforms for validation and test sets
+    val_set0 = get_fold_dataset(dataset, fold=3, transform=test_transform)
+    val_set1 = get_fold_dataset(dataset, fold=4, transform=test_transform)
+    val_set2 = get_fold_dataset(dataset, fold=0, transform=test_transform)
+    val_set3 = get_fold_dataset(dataset, fold=1, transform=test_transform)
+    val_set4 = get_fold_dataset(dataset, fold=2, transform=test_transform)
+    test_set0 = get_fold_dataset(dataset, fold=4, transform=test_transform)
+    test_set1 = get_fold_dataset(dataset, fold=0, transform=test_transform)
+    test_set2 = get_fold_dataset(dataset, fold=1, transform=test_transform)
+    test_set3 = get_fold_dataset(dataset, fold=2, transform=test_transform)
+    test_set4 = get_fold_dataset(dataset, fold=3, transform=test_transform)
+
     return train_set0, train_set1, train_set2, train_set3, train_set4, val_set0, val_set1, val_set2, val_set3, val_set4, test_set0, test_set1, test_set2, test_set3, test_set4
 
 def make_loader(dataset, train):
@@ -363,7 +398,7 @@ def train_model(model, train_loader, val_loader, optimizer, criterion, device, f
         model.train()
         running_loss = 0.0
         data_iter_step = 0
-        for inputs, labels in train_loader:
+        for inputs, labels, file_names in train_loader:
             # we use a per iteration (instead of per epoch) lr scheduler
             adjust_learning_rate(optimizer, data_iter_step / len(train_loader) + epoch) # update lr
             inputs, labels = inputs.to(device), labels.to(device)
@@ -382,7 +417,7 @@ def train_model(model, train_loader, val_loader, optimizer, criterion, device, f
         model.eval()
         val_loss = 0.0
         with torch.no_grad():
-            for inputs, labels in val_loader:
+            for inputs, labels, file_names in val_loader:
                 inputs, labels = inputs.to(device), labels.to(device)
                 outputs = model(inputs).to(device)
                 loss = criterion(outputs.squeeze(), labels)
@@ -459,10 +494,10 @@ if __name__ == '__main__':
         print(f'{k}: {v}')
 
     # Set seed and device
-    set_seed(42)
+    set_seed(33)
     device = set_device()
 
-    # Create checkpoint directory
+    # Create output directory
     os.makedirs(cfg.out_dir, exist_ok=True)
 
     # Create annotation file (if not already created)
@@ -477,8 +512,9 @@ if __name__ == '__main__':
     val_sets = [val_set0, val_set1, val_set2, val_set3, val_set4]
     test_sets = [test_set0, test_set1, test_set2, test_set3, test_set4]
 
-    for i in range(5):
+    for i in range(1,5):
         print(f'\n----- Fold {i+1} -----')
+        print(datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
         os.makedirs(f'{cfg.out_dir}/fold{i+1}', exist_ok=True)
         train_set = train_sets[i]
         val_set = val_sets[i]
@@ -508,7 +544,7 @@ if __name__ == '__main__':
         else:
             # Make model, optimizer, criterion
             model = make_model(device)
-            print(model)
+            # print(model)
             optimizer = make_optimizer(model)
             criterion = make_criterion()
 
