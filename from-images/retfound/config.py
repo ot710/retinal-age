@@ -1,6 +1,8 @@
 ## Directories
 # RETFound fork directory
 retfound_dir = '/NVME/decrypted/scratch/olga/RETFound_MAE'
+# RETFound pretrained checkpoints
+retfound_ckpt = retfound_dir+'/RETFound_cfp_weights.pth'
 # File with old UKB data extraction
 ukb_data_path = '/NVME/decrypted/ukbb/labels/1_data_extraction/ukb34181.csv'
 # Covariate file with sex inconsistency data
@@ -11,10 +13,15 @@ cfi_data_dir = '/NVME/decrypted/ukbb/fundus/raw/CLRIS_cropped'
 qc_data_path = '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/qc/zekavat_centercropped_percentile25.txt'
 # My data directory
 data_dir = '/NVME/decrypted/scratch/olga/data/retinal-age'
-sex_group = 'male' # 'female', 'male' or 'both'
+# Age-matching file with male-female matched ids
+age_matched_sexes_path = f'{data_dir}/age_matched_sexes.csv'
+
+## Analysis parameters
+sex_group = 'both' # 'female', 'male' or 'both'
 use_qc_imgs = True
-eval_only = True
+eval_only = False
 other_sex_model_eval = False # default False, if True eval_only must be True
+
 # Annotation file (_qc for QCed images, _all for non-QCed images, opt. prefix female_ or male_)
 if sex_group == 'both':
     if use_qc_imgs:
@@ -30,11 +37,10 @@ else:
     else:
         annot_file = f'{data_dir}/{sex_group}_old_eid_age_all.csv' # brynhild
         # annot_file = f'/SSD/home/olga/data/retinal-age/{sex_group}_old_eid_age_all.csv' # kriemhild
-# RETFound pretrained checkpoints
-retfound_ckpt = retfound_dir+'/RETFound_cfp_weights.pth'
+
 # Folder where new checkpoints, plots and true/pred ages will be saved
 out_dir = f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}' # brynhild
-# out_dir = '/SSD/home/olga/output/retfound/finetune_ukb/age_50ep/{sex_group}' # kriemhild
+# out_dir = f'/SSD/home/olga/output/retfound/finetune_ukb/age_50ep/{sex_group}' # kriemhild
 
 ## Output names
 loss_plot_nm = 'losses'
