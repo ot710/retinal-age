@@ -25,12 +25,6 @@ import datetime
 import warnings
 warnings.filterwarnings('ignore')
 
-# Parse arguments
-import argparse
-parser = argparse.ArgumentParser()
-parser.add_argument('--target', type=str, default='age', help='Target variable: age, sex, VD_orig_artery, tau1_artery, etc.')
-parser.add_argument('--no_covar', action='store_true', help='Include only target and IDPs')
-args = parser.parse_args()
 
 def rank_INT(series, c=3.0/8, stochastic=False):
     """ 
@@ -310,6 +304,13 @@ def run_preproc(idp, pc=None, save_raw_distr=False, save_prep_distr=False, idp_n
     print('End time:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
 
 if __name__ == '__main__':
+    # Parse arguments
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--target', type=str, default='age', help='Target variable: age, sex, VD_orig_artery, tau1_artery, etc.')
+    parser.add_argument('--no_covar', action='store_true', help='Include only target and IDPs')
+    args = parser.parse_args()
+
     run_preproc(idp='ret_pre_lvs', save_raw_distr=False, idp_name='ret_pre_lvs')
     run_preproc(idp='ret_pre_lvs', pc=123, idp_name='ret_pre_123pcs')
     run_preproc(idp='ret_pre_lvs', pc=30, idp_name='ret_pre_30pcs')
