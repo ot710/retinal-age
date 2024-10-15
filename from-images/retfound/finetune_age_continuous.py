@@ -404,7 +404,9 @@ def train_model(model, train_loader, val_loader, optimizer, criterion, device, f
             inputs, labels = inputs.to(device), labels.to(device)
             optimizer.zero_grad()
             outputs = model(inputs).to(device) # forward pass
-            loss = criterion(outputs.squeeze(), labels)
+            if outputs.size(0) == 1:  # last batch might have only 1 sample
+                outputs = outputs.view_as(labels)  # reshape to match label shape
+            loss = criterion(outputs.squeeze() if outputs.dim() > 1 else outputs, labels) # no squeeze if dim=1 (already reshaped to match labels)
             loss.backward()
             optimizer.step() # update weights
             running_loss += loss.item()
@@ -420,7 +422,9 @@ def train_model(model, train_loader, val_loader, optimizer, criterion, device, f
             for inputs, labels, file_names in val_loader:
                 inputs, labels = inputs.to(device), labels.to(device)
                 outputs = model(inputs).to(device)
-                loss = criterion(outputs.squeeze(), labels)
+                if outputs.size(0) == 1:  # last batch might have only 1 sample
+                    outputs = outputs.view_as(labels)  # reshape to match label shape
+                loss = criterion(outputs.squeeze() if outputs.dim() > 1 else outputs, labels) # no squeeze if dim=1 (already reshaped to match labels)
                 val_loss += loss.item()
         val_loss /= len(val_loader)
         val_losses.append(val_loss)
@@ -454,7 +458,9 @@ def test_model(model, test_loader, criterion, device, fold):
         for inputs, labels, file_names in test_loader:
             inputs, labels = inputs.to(device), labels.to(device)
             outputs = model(inputs).to(device)
-            loss = criterion(outputs.squeeze(), labels)
+            if outputs.size(0) == 1:  # last batch might have only 1 sample
+                outputs = outputs.view_as(labels)  # reshape to match label shape
+            loss = criterion(outputs.squeeze() if outputs.dim() > 1 else outputs, labels) # no squeeze if dim=1 (already reshaped to match labels)
             test_loss += loss.item()
             # Append file names, true and predicted ages to df
             batch_df = pd.DataFrame({
@@ -512,7 +518,7 @@ if __name__ == '__main__':
     val_sets = [val_set0, val_set1, val_set2, val_set3, val_set4]
     test_sets = [test_set0, test_set1, test_set2, test_set3, test_set4]
 
-    for i in range(1,5):
+    for i in range(5):
         print(f'\n----- Fold {i+1} -----')
         print(datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
         os.makedirs(f'{cfg.out_dir}/fold{i+1}', exist_ok=True)
