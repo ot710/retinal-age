@@ -42,9 +42,15 @@ else:
 out_dir = f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}' # brynhild
 # out_dir = f'/SSD/home/olga/output/retfound/finetune_ukb/age_50ep/{sex_group}' # kriemhild
 
+# Folder where latents will be saved
+latent_dir = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/latents/'
+
 ## Output names
 loss_plot_nm = 'losses'
-true_pred_nm = 'test_true_pred' # osm = other sex model
+if other_sex_model_eval:
+    true_pred_nm = 'test_osm_true_pred' # osm = other sex model
+else:
+    true_pred_nm = 'test_true_pred'
 # Plot files format
 plot_fmt = '.png'
 
