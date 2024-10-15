@@ -20,6 +20,7 @@ import pandas as pd
 import numpy as np
 import seaborn as sns
 import matplotlib.pyplot as plt
+import datetime
 
 
 def compute_delta(df, true_col='true', pred_col='pred', delta_col='delta'):
@@ -119,6 +120,7 @@ def plot_stats(df, out_dir='plots/', out_nm='pred_stats_barplot.png'):
 
 # Run
 if __name__ == '__main__':
+    print(f'\nStart time {datetime.datetime.now()}')
     # Initialize dataframe for stats plot
     stats = pd.DataFrame(columns=['sex', 'predictions', 'mae', 'mean_delta', 'std_delta'])
     for sex_group in ['both', 'male', 'female']:
@@ -163,3 +165,4 @@ if __name__ == '__main__':
     stats.to_csv('results/pred_stats.csv', index=False)
     # Plot stats
     plot_stats(stats)
+    print(f'End time {datetime.datetime.now()}')
