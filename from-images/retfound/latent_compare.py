@@ -54,9 +54,10 @@ def exp_df(idp):
     return df
 
 def add_phen_col(df, phen):
-    print(f'Adding {phen} column')
+    print(f'Adding {phen} column(s)')
     if phen=='eye':
         df[phen] = df.index.map(lambda x: x.split('_')[1])
+
     elif phen=='cataract':
         # map old eid to new eid
         map_df = pd.read_csv('/NVME/decrypted/ukbb/eid_map_tortuosity_to_vascx.csv', header=None)
@@ -112,6 +113,12 @@ def add_phen_col(df, phen):
 
         # drop columns
         df = df.drop(columns=['cata', 'surg', 'eye', 'inst', '5441-0.0', '5441-1.0', '5441-2.0', '5441-3.0', '5324-0.0', '5324-1.0', '5324-2.0', '5324-3.0'])
+
+    elif phen=='age_fold':
+        annot_fl = '/NVME/decrypted/scratch/olga/data/retinal-age/old_eid_age_qc.csv'
+        annot = pd.read_csv(annot_fl, header=None, names=['file', 'age', 'fold'])
+        df = df.merge(annot, left_index=True, right_on='file', how='inner').set_index('file')
+        df.index.name = None
     
     print('df shape:', df.shape)
 
@@ -172,71 +179,126 @@ def plot_stat_hist_3_groups(test, g1, g2, g3, stat_ls, p_ls, out_dir, out_nm):
     plt.close()
     print(f'Saved {out_dir}{out_nm}_{stat_nm[test]}_hist.pdf')
 
+def plot_fold_age_corr(models, fold, out_dir):
+    m_sets = [{0: 'train', 1: 'train', 2: 'train', 3: 'val', 4: 'test'}, # model 1
+              {0: 'test', 1: 'train', 2: 'train', 3: 'train', 4: 'val'}, # model 2
+              {0: 'val', 1: 'test', 2: 'train', 3: 'train', 4: 'train'}, # model 3
+              {0: 'train', 1: 'val', 2: 'test', 3: 'train', 4: 'train'}, # model 4
+              {0: 'train', 1: 'train', 2: 'val', 3: 'test', 4: 'train'}] # model 5
+    corr_df = pd.DataFrame(columns=['model', 'latent', '|r|'])
+    # Histogram of |r| between age and latents in the 5 models
+    fig = plt.figure(figsize=(8, 6))
+    for m, model in enumerate(models):
+        fold_df = model[model['fold'] == fold]
+        corrs = []
+        for i in range(1024):
+            corr, _ = pearsonr(fold_df[f'{i}'], fold_df['age'])
+            corrs.append(np.abs(corr))
+            corr_df = corr_df.append({'model': f'm{m+1} ({m_sets[m][fold]})', 'latent': i, '|r|': np.abs(corr)}, ignore_index=True)
+        plt.hist(corrs, bins=100, alpha=0.5, label=f'm{m+1} ({m_sets[m][fold]}), mean={np.mean(corrs):.2f}, median={np.median(corrs):.2f}')
+    plt.legend()
+    plt.title(f'Fold {fold+1}')
+    plt.xlabel('|Correlation| with age')
+    plt.ylabel('Latent count')
+    plt.tight_layout()
+    fig.savefig(f'{out_dir}fold{fold+1}_age_corr_hist.pdf')
+    # Boxplot of |r| by model
+    fig2 = plt.figure(figsize=(8, 6))
+    sns.boxplot(x='model', y='|r|', data=corr_df)
+    plt.title(f'Fold {fold+1}')
+    plt.tight_layout()
+    fig2.savefig(f'{out_dir}fold{fold+1}_age_corr_boxplot.pdf')
+    
 
 def run_comparison(test, lv_fl, phen, g1, g1_nm, g2, g2_nm, g3, g3_nm, plot_top_n, out_dir, out_nm):
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-    if 'age_cls' in out_nm: # retfound latents
-        df = add_phen_col(pkl2df(lv_fl), phen)
-    elif 'exp_123' in out_nm: # 123 explicit idps
-        df = add_phen_col(exp_df('exp_123'), phen)
-    elif 'exp_17' in out_nm: # 17 main explicit idps
-        df = add_phen_col(exp_df('exp_17'), phen)
-    df.to_csv(f'{out_dir}data/{out_nm}.csv', index=False)
-    print(f'Data saved to {out_dir}data/{out_nm}.csv')
-    lvs = get_lv_list(df, phen)
-    stat0, pvals0, df0 = lv_compare(df[df[phen]==g1], df[df[phen]==g2], lvs, test)
-    df0.to_csv(f'{out_dir}data/{out_nm}_{stat_nm[test]}_{camelCase(g1_nm)}_{camelCase(g2_nm)}.csv')
-    print(f'{g1_nm} vs {g2_nm} |{stat_nm[test]}|')
-    print(f'\tmean +- std: {np.mean(np.abs(stat0)):.2f} +- {np.std(np.abs(stat0)):.2f}')
-    print(f'\tmin: {np.min(stat0):.2f}, max: {np.max(stat0):.2f}')
-    sort0 = df0.index[np.argsort(np.abs(df0.iloc[:,0].values))].values
-    print(f'\ttop 10 LVs: {sort0[-10:]}')
-    stat1, pvals1, df1 = lv_compare(df[df[phen]==g1], df[df[phen]==g3], lvs, test)
-    df1.to_csv(f'{out_dir}data/{out_nm}_{stat_nm[test]}_{camelCase(g1_nm)}_{camelCase(g3_nm)}.csv')
-    print(f'{g1_nm} vs {g3_nm} |{stat_nm[test]}|')
-    print(f'\tmean +- std: {np.mean(np.abs(stat1)):.2f} +- {np.std(np.abs(stat1)):.2f}')
-    print(f'\tmin: {np.min(stat1):.2f}, max: {np.max(stat1):.2f}')
-    sort1 = df1.index[np.argsort(np.abs(df1.iloc[:,0].values))].values
-    print(f'\ttop 10 LVs: {sort1[-10:]}')
-    stat2, pvals2, df2 = lv_compare(df[df[phen]==g2], df[df[phen]==g3], lvs, test)
-    df2.to_csv(f'{out_dir}data/{out_nm}_{stat_nm[test]}_{camelCase(g2_nm)}_{camelCase(g3_nm)}.csv')
-    print(f'{g2_nm} vs {g3_nm} |{stat_nm[test]}|')
-    print(f'\tmean +- std: {np.mean(np.abs(stat2)):.2f} +- {np.std(np.abs(stat2)):.2f}')
-    print(f'\tmin: {np.min(stat2):.2f}, max: {np.max(stat2):.2f}')
-    sort2 = df2.index[np.argsort(np.abs(df2.iloc[:,0].values))].values
-    print(f'\ttop 10 LVs: {sort2[-10:]}')
-    df[phen] = df[phen].map({0: g1_nm, 1: g2_nm, 2: g3_nm})
-    plot_top_lvs(plot_top_n, test, df0, df, phen, g1_nm, g2_nm, out_dir, out_nm)
-    plot_top_lvs(plot_top_n, test, df1, df, phen, g1_nm, g3_nm, out_dir, out_nm)
-    plot_top_lvs(plot_top_n, test, df2, df, phen, g2_nm, g3_nm, out_dir, out_nm)
-    plot_stat_hist_3_groups(test, g1_nm, g2_nm, g3_nm,
-                            [stat0,stat1,stat2], [pvals0,pvals1,pvals2], out_dir, out_nm)
+    if type(lv_fl)==list: # compare multiple latent spaces
+        models = [add_phen_col(pkl2df(fl), phen) for fl in lv_fl]
+        # For each fold plot correlation with age (histogram and boxplot)
+        for f in range(len(lv_fl)):
+            plot_fold_age_corr(models, f, out_dir)
+
+    else: # compare groups within one latent space
+        if 'age_cls' in out_nm: # retfound latents
+            df = add_phen_col(pkl2df(lv_fl), phen)
+        elif 'exp_123' in out_nm: # 123 explicit idps
+            df = add_phen_col(exp_df('exp_123'), phen)
+        elif 'exp_17' in out_nm: # 17 main explicit idps
+            df = add_phen_col(exp_df('exp_17'), phen)
+        df.to_csv(f'{out_dir}data/{out_nm}.csv', index=False)
+        print(f'Data saved to {out_dir}data/{out_nm}.csv')
+        lvs = get_lv_list(df, phen)
+        stat0, pvals0, df0 = lv_compare(df[df[phen]==g1], df[df[phen]==g2], lvs, test)
+        df0.to_csv(f'{out_dir}data/{out_nm}_{stat_nm[test]}_{camelCase(g1_nm)}_{camelCase(g2_nm)}.csv')
+        print(f'{g1_nm} vs {g2_nm} |{stat_nm[test]}|')
+        print(f'\tmean +- std: {np.mean(np.abs(stat0)):.2f} +- {np.std(np.abs(stat0)):.2f}')
+        print(f'\tmin: {np.min(stat0):.2f}, max: {np.max(stat0):.2f}')
+        sort0 = df0.index[np.argsort(np.abs(df0.iloc[:,0].values))].values
+        print(f'\ttop 10 LVs: {sort0[-10:]}')
+        stat1, pvals1, df1 = lv_compare(df[df[phen]==g1], df[df[phen]==g3], lvs, test)
+        df1.to_csv(f'{out_dir}data/{out_nm}_{stat_nm[test]}_{camelCase(g1_nm)}_{camelCase(g3_nm)}.csv')
+        print(f'{g1_nm} vs {g3_nm} |{stat_nm[test]}|')
+        print(f'\tmean +- std: {np.mean(np.abs(stat1)):.2f} +- {np.std(np.abs(stat1)):.2f}')
+        print(f'\tmin: {np.min(stat1):.2f}, max: {np.max(stat1):.2f}')
+        sort1 = df1.index[np.argsort(np.abs(df1.iloc[:,0].values))].values
+        print(f'\ttop 10 LVs: {sort1[-10:]}')
+        stat2, pvals2, df2 = lv_compare(df[df[phen]==g2], df[df[phen]==g3], lvs, test)
+        df2.to_csv(f'{out_dir}data/{out_nm}_{stat_nm[test]}_{camelCase(g2_nm)}_{camelCase(g3_nm)}.csv')
+        print(f'{g2_nm} vs {g3_nm} |{stat_nm[test]}|')
+        print(f'\tmean +- std: {np.mean(np.abs(stat2)):.2f} +- {np.std(np.abs(stat2)):.2f}')
+        print(f'\tmin: {np.min(stat2):.2f}, max: {np.max(stat2):.2f}')
+        sort2 = df2.index[np.argsort(np.abs(df2.iloc[:,0].values))].values
+        print(f'\ttop 10 LVs: {sort2[-10:]}')
+        df[phen] = df[phen].map({0: g1_nm, 1: g2_nm, 2: g3_nm})
+        plot_top_lvs(plot_top_n, test, df0, df, phen, g1_nm, g2_nm, out_dir, out_nm)
+        plot_top_lvs(plot_top_n, test, df1, df, phen, g1_nm, g3_nm, out_dir, out_nm)
+        plot_top_lvs(plot_top_n, test, df2, df, phen, g2_nm, g3_nm, out_dir, out_nm)
+        plot_stat_hist_3_groups(test, g1_nm, g2_nm, g3_nm,
+                                [stat0,stat1,stat2], [pvals0,pvals1,pvals2], out_dir, out_nm)
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '\n')
 
 
 if __name__ == '__main__':
-    # 1024 LVs from fine-tuned RETFound model
+    # ## 1024 LVs from RETFound model fine-tuned for age class
+    # run_comparison(
+    #     test = 'ttest_ind',
+    #     lv_fl = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_cls_50ep_latent.pkl', 
+    #     phen = 'cataract',
+    #     g1 = 0, g1_nm = 'no cataract',
+    #     g2 = 1, g2_nm = 'surgery',
+    #     g3 = 2, g3_nm = 'cataract',
+    #     plot_top_n = 5,
+    #     out_dir = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/plots/cataract/',
+    #     out_nm = 'cataract_age_cls'
+    #     )
+    # ## 123 explicit IDPs
+    # run_comparison(
+    #     test = 'ttest_ind',
+    #     lv_fl = None, 
+    #     phen = 'cataract',
+    #     g1 = 0, g1_nm = 'no cataract',
+    #     g2 = 1, g2_nm = 'surgery',
+    #     g3 = 2, g3_nm = 'cataract',
+    #     plot_top_n = 5,
+    #     out_dir = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/plots/cataract/',
+    #     out_nm = 'cataract_exp_123'
+    #     )
+    ## 1024 LVs from 5 RETFound models fine-tuned for age (5-fold cross-validation)
     run_comparison(
-        test='ttest_ind',
-        lv_fl = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_cls_50ep_latent.pkl', 
-        phen = 'cataract',
-        g1 = 0, g1_nm = 'no cataract',
-        g2 = 1, g2_nm = 'surgery',
-        g3 = 2, g3_nm = 'cataract',
-        plot_top_n = 5,
-        out_dir = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/plots/cataract/',
-        out_nm = 'cataract_age_cls'
-        )
-    ## 123 explicit IDPs
-    run_comparison(
-        test='ttest_ind',
-        lv_fl = None, 
-        phen = 'cataract',
-        g1 = 0, g1_nm = 'no cataract',
-        g2 = 1, g2_nm = 'surgery',
-        g3 = 2, g3_nm = 'cataract',
-        plot_top_n = 5,
-        out_dir = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/plots/cataract/',
-        out_nm = 'cataract_exp_123'
-        )
+        test = None,
+        lv_fl = [
+            '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/latents/age_50ep_both_model1_latent.pkl',
+            '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/latents/age_50ep_both_model2_latent.pkl',
+            '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/latents/age_50ep_both_model3_latent.pkl',
+            '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/latents/age_50ep_both_model4_latent.pkl',
+            '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/latents/age_50ep_both_model5_latent.pkl'
+            ],
+        phen = 'age_fold',
+        g1 = None, g1_nm = None,
+        g2 = None, g2_nm = None,
+        g3 = None, g3_nm = None,
+        plot_top_n = None,
+        out_dir = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/plots/age_5_fold_LV_comparison/',
+        out_nm = None
+    )
 
