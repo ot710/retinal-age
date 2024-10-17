@@ -7,6 +7,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from scipy.stats import ttest_ind, pearsonr
 import sys
+import os
 sys.path.append('/NVME/decrypted/scratch/olga/retinal-age/from-idps/')
 import data_preprocessing as dp
 import datetime
@@ -154,6 +155,7 @@ def plot_top_lvs(top_n, test, stat_df, df, phen, g1_nm, g2_nm, out_dir, out_nm):
             title = f'{str(lv)}' if 'exp_' in out_nm else f'{out_nm.replace("_", " ")} retfound LV n. {str(lv)}'
             plt.title(title)
             plt.tight_layout()
+            os.makedirs(out_dir, exist_ok=True)
             plt.savefig(f'{out_dir}{out_nm}_top{(i-5)*(-1)}_{camelCase(g1_nm)}_{camelCase(g2_nm)}_{str(lv)}_kde.pdf')
             plt.close()
 
@@ -175,6 +177,7 @@ def plot_stat_hist_3_groups(test, g1, g2, g3, stat_ls, p_ls, out_dir, out_nm):
     plt.title(title)
     plt.legend()
     plt.tight_layout()
+    os.makedirs(out_dir, exist_ok=True)
     plt.savefig(f'{out_dir}{out_nm}_{stat_nm[test]}_hist.pdf')
     plt.close()
     print(f'Saved {out_dir}{out_nm}_{stat_nm[test]}_hist.pdf')
@@ -201,17 +204,19 @@ def plot_fold_age_corr(models, fold, out_dir):
     plt.xlabel('|Correlation| with age')
     plt.ylabel('Latent count')
     plt.tight_layout()
+    os.makedirs(out_dir, exist_ok=True)
     fig.savefig(f'{out_dir}fold{fold+1}_age_corr_hist.pdf')
+    plt.close()
     # Boxplot of |r| by model
     fig2 = plt.figure(figsize=(8, 6))
     sns.boxplot(x='model', y='|r|', data=corr_df)
     plt.title(f'Fold {fold+1}')
     plt.tight_layout()
     fig2.savefig(f'{out_dir}fold{fold+1}_age_corr_boxplot.pdf')
+    plt.close()
     
 
 def run_comparison(test, lv_fl, phen, g1, g1_nm, g2, g2_nm, g3, g3_nm, plot_top_n, out_dir, out_nm):
-    print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
     if type(lv_fl)==list: # compare multiple latent spaces
         models = [add_phen_col(pkl2df(fl), phen) for fl in lv_fl]
         # For each fold plot correlation with age (histogram and boxplot)
@@ -225,6 +230,7 @@ def run_comparison(test, lv_fl, phen, g1, g1_nm, g2, g2_nm, g3, g3_nm, plot_top_
             df = add_phen_col(exp_df('exp_123'), phen)
         elif 'exp_17' in out_nm: # 17 main explicit idps
             df = add_phen_col(exp_df('exp_17'), phen)
+        os.makedirs(f'{out_dir}data/', exist_ok=True)
         df.to_csv(f'{out_dir}data/{out_nm}.csv', index=False)
         print(f'Data saved to {out_dir}data/{out_nm}.csv')
         lvs = get_lv_list(df, phen)
@@ -255,10 +261,10 @@ def run_comparison(test, lv_fl, phen, g1, g1_nm, g2, g2_nm, g3, g3_nm, plot_top_
         plot_top_lvs(plot_top_n, test, df2, df, phen, g2_nm, g3_nm, out_dir, out_nm)
         plot_stat_hist_3_groups(test, g1_nm, g2_nm, g3_nm,
                                 [stat0,stat1,stat2], [pvals0,pvals1,pvals2], out_dir, out_nm)
-    print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '\n')
 
 
 if __name__ == '__main__':
+    print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
     # ## 1024 LVs from RETFound model fine-tuned for age class
     # run_comparison(
     #     test = 'ttest_ind',
@@ -301,4 +307,4 @@ if __name__ == '__main__':
         out_dir = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/plots/age_5_fold_LV_comparison/',
         out_nm = None
     )
-
+    print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '\n')
