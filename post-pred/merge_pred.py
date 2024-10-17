@@ -120,7 +120,7 @@ def plot_stats(df, out_dir='plots/', out_nm='pred_stats_barplot.png'):
 
 # Run
 if __name__ == '__main__':
-    print(f'\nStart time {datetime.datetime.now()}')
+    print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
     # Initialize dataframe for stats plot
     stats = pd.DataFrame(columns=['sex', 'predictions', 'mae', 'mean_delta', 'std_delta'])
     for sex_group in ['both', 'male', 'female']:
@@ -165,4 +165,4 @@ if __name__ == '__main__':
     stats.to_csv('results/pred_stats.csv', index=False)
     # Plot stats
     plot_stats(stats)
-    print(f'End time {datetime.datetime.now()}')
+    print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '\n')

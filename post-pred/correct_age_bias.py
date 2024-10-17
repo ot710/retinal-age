@@ -16,6 +16,7 @@ import seaborn as sns
 import matplotlib.pyplot as plt
 from sklearn.linear_model import LinearRegression
 import merge_pred as mp
+import datetime
 
 
 def plot_true_vs_pred(df, out_dir='plots/', out_name='true_pred_regplot.png', title='True vs predicted ages before correction', true_col='true', pred_col='pred'):
@@ -76,6 +77,7 @@ def reg2mean_bias_corr(df, reg_df, method, zhang_corr=False, out_dir='results/',
 
 # Run
 if __name__ == '__main__':
+    print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
     stats = pd.read_csv('/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/pred_stats.csv')
     for sex_group in ['both', 'male', 'female']:
         print(f'\nSex group: {sex_group}')
@@ -108,3 +110,4 @@ if __name__ == '__main__':
     stats.to_csv('results/pred_stats.csv', index=False)
     # Plot stats
     mp.plot_stats(stats)
+    print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '\n')
