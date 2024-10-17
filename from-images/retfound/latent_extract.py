@@ -4,29 +4,34 @@ import sys
 sys.path.append('/NVME/decrypted/scratch/olga/RETFound_MAE')
 import glob
 import pickle
+import pandas as pd
 import torch
 import models_vit
 from util.pos_embed import interpolate_pos_embed
 from PIL import Image
 from torchvision import transforms
 from timm.models.layers import trunc_normal_
-from datetime import datetime
+import datetime
+import config as cfg
 
 
-## Get list of image files in folder (and its sub-folders)
-def get_img_list(data_dir):
-    return [file.split('/')[-1] for file in glob.glob(data_dir+'**/*.png', recursive=True)]
+## Get list of images to process from annotation file
+def get_img_list(img_list_path):
+    df = pd.read_csv(img_list_path, header=None)
+    print('number of images:', len(df))
+    print(df[0].head())
+    return df[0].tolist()
 
 
 ## Extract latent features from images
-def img_latent_extract(ckpt_dir, img_base_dir, retfound_img_dir, num_classes, pretrained=True):
+def img_latent_extract(ckpt_dir, img_list_path, n_classes, pretrained=True):
     # setup device
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(device)
 
     # call the model
     model = models_vit.__dict__['vit_large_patch16'](
-        num_classes=num_classes,
+        num_classes=n_classes,
         drop_path_rate=0.2,
         global_pool=True,
     )
@@ -59,24 +64,22 @@ def img_latent_extract(ckpt_dir, img_base_dir, retfound_img_dir, num_classes, pr
 
     # extract latents
     dctlp = {}
-    img_list = get_img_list(retfound_img_dir)
-    p = transforms.Compose([transforms.Resize((224,224))])
-    convert_tensor = transforms.ToTensor()
-
+    img_list = get_img_list(img_list_path)
+    p = transforms.Compose([transforms.Resize((224,224)),
+                            transforms.ToTensor(), # rescales RGB values in [0, 255] to [0, 1]
+                            transforms.Normalize(mean=[0.485, 0.456, 0.406], # Imagenet mean and std
+                                                 std=[0.229, 0.224, 0.225])])
     for i in img_list:
         try:
-            img_dir = glob.glob(img_base_dir+'**/'+i, recursive=True)[0]
+            img_dir = glob.glob(cfg.cfi_data_dir+'**/'+i, recursive=True)[0]
             # load image
             X = Image.open(img_dir)
-            # resize
-            X = p(X)
-            # convert to tensor
-            X = convert_tensor(X).to(device)
+            # resize, convert to tensor, normalize to imagenet stats
+            X = p(X).to(device)
             # get latent features
             with torch.no_grad():
                 features = model.forward_features(X[None,:]) # added batch dimension
-            id = i#.split('_')[0]
-            dctlp[id] = features.cpu().detach().numpy()
+            dctlp[i] = features.cpu().detach().numpy()
 
         except Exception as e:
             print(e)
@@ -85,37 +88,46 @@ def img_latent_extract(ckpt_dir, img_base_dir, retfound_img_dir, num_classes, pr
 
 
 ## Save pickle file(s) with latents (one file per checkpoint)
-def make_latent_file(ckpt_dict, retfound_img_dir, out_dir):
-    for ckpt, dir in ckpt_dict.items():
+def make_latent_file(ckpt_dict):
+    for ckpt, params in ckpt_dict.items():
         print('extracting latent space from', ckpt, 'checkpoints')
         if ckpt.startswith('pretrained'):
-            latent_dict = img_latent_extract(dir[0], dir[1], retfound_img_dir, 5, pretrained=True)
+            latent_dict = img_latent_extract(params[0], params[1], params[2], pretrained=True)
         else:
-            latent_dict = img_latent_extract(dir[0], dir[1], retfound_img_dir, 5, pretrained=False)
+            latent_dict = img_latent_extract(params[0], params[1], params[2], pretrained=False)
         # pickle
-        with open(out_dir+ckpt+'_latent.pkl', 'wb') as fp:
+        with open(cfg.latent_dir+ckpt+'_latent.pkl', 'wb') as fp:
             pickle.dump(latent_dict, fp)
-        print('latent space saved to', out_dir)
+        print('latent space saved to', cfg.latent_dir)
 
 
 ## Run
-# ckpt_dict format: {'ckpt_name': [ckpt_dir, img_dir]} (what ckpt applied to what images)
-ckpt_dict = {'age_cls_50ep': 
-             ['/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_cls_50ep/checkpoint-best.pth',
-              '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/ukb_data/']
-             }
-# where to look for list of images to process
-retfound_img_dir = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/ukb_data/'
-# where to save pkl files with latents
-out_dir = '/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/'
+if __name__ == '__main__':
+    print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+    # required ckpt_dict format: {'ckpt_name': [ckpt_path, img_list_path, n_classes]}
+    ckpt_dict = {'age_50ep_both_model1':
+                ['/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/both/fold1/checkpoint-best.pth',
+                '/NVME/decrypted/scratch/olga/data/retinal-age/old_eid_age_qc.csv',
+                1],
+                'age_50ep_both_model2':
+                ['/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/both/fold2/checkpoint-best.pth',
+                '/NVME/decrypted/scratch/olga/data/retinal-age/old_eid_age_qc.csv',
+                1],
+                'age_50ep_both_model3':
+                ['/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/both/fold3/checkpoint-best.pth',
+                '/NVME/decrypted/scratch/olga/data/retinal-age/old_eid_age_qc.csv',
+                1],
+                'age_50ep_both_model4':
+                ['/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/both/fold4/checkpoint-best.pth',
+                '/NVME/decrypted/scratch/olga/data/retinal-age/old_eid_age_qc.csv',
+                1],
+                'age_50ep_both_model5':
+                ['/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/both/fold5/checkpoint-best.pth',
+                '/NVME/decrypted/scratch/olga/data/retinal-age/old_eid_age_qc.csv',
+                1]
+                }
+    print(ckpt_dict)
 
-start = datetime.now()
-print(start.strftime('%d/%m/%Y %H:%M:%S'))
-print(ckpt_dict)
+    make_latent_file(ckpt_dict)
 
-make_latent_file(ckpt_dict, retfound_img_dir, out_dir)
-
-end = datetime.now()
-print(end.strftime('%d/%m/%Y %H:%M:%S'))
-print('END OF SCRIPT')
-print('\n')
+    print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '\n')
