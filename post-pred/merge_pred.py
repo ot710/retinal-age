@@ -102,7 +102,7 @@ def plot_stats(df, out_dir='plots/', out_nm='pred_stats_barplot.png'):
     ax[0].get_legend().remove()
     ax[0].grid(axis='y', linestyle='--', alpha=0.3)
     sns.barplot(x='sex', y='mean_delta', hue='predictions', data=df, ax=ax[1])
-    ax[1].set_ylim(-1, 1)
+    ax[1].set_ylim(-np.abs(df['mean_delta']).max(), np.abs(df['mean_delta']).max())
     ax[1].set_title('Mean age delta')
     ax[1].set_ylabel('Mean pred-true')
     ax[1].grid(axis='y', linestyle='--', alpha=0.3)
