@@ -1,7 +1,7 @@
 '''
 Make phenofiles (phenofile and covariate file) for GWAS analysis with Regenie.
 If 2 instances available, use instance 0.
-Output phenofiles have the new eids.
+Output files have the new eids under columns 'FID' and 'IID'. They are matched, without any missing data.
 
 Bash command:
 $ nice nohup python3.8 -u gwas_phenofiles.py >> ./out/gwas_phenofiles.out &
@@ -18,11 +18,12 @@ def replace_oldeid_neweid(df, map_df):
     df = df.merge(map_df, left_on='eid', right_on='oldeid', how='left')
     missing_eids = df['oldeid'].isnull().sum()
     if missing_eids > 0:
-        print(f'\tMissing eids in map file: {missing_eids}')
+        print(f'\tMissing eids in mapping file: {missing_eids}') # because they don't have genetic data
         print(f'\tFirst 10 missing eids: \n{df.loc[df["oldeid"].isnull(), "eid"].head(10)}')
     df = df.drop(columns=['oldeid', 'eid'])
     df = df.rename(columns={'neweid': 'eid'})
-    df = df.dropna(subset=['eid']) # INSTEAD OF THIS FIX THE MAP FILE!!!
+    # drop rows whose eid is not in mapping file
+    df = df.dropna(subset=['eid'])
     df['eid'] = df['eid'].astype(int)
     return df
 
@@ -32,7 +33,8 @@ def select_instance(df):
     df = df.drop_duplicates(subset='eid', keep='first')
     return df
 
-def make_phenofile(pheno_path, pheno_nm, map_df, out_dir):
+def make_phenofile(pheno_path, pheno_nm, map_df):
+    print(f'\nMaking phenofile for "{pheno_nm}"')
     df = pd.read_csv(pheno_path)
     print(f'Shape of original phenofile: {df.shape}')
     df = select_instance(df)
@@ -41,12 +43,10 @@ def make_phenofile(pheno_path, pheno_nm, map_df, out_dir):
     print(f'Shape after replacing old eid with new eid: {df.shape}')
     eid_inst_age = df[['eid', 'inst', 'true']].rename(columns={'true': 'age'})
     df = df[['eid', pheno_nm]]
-    print(f'Shape of final phenofile: {df.shape}')
-    df.to_csv(f'{out_dir}{pheno_nm}_phenofile.csv', index=False)
-    print(f'Phenofile saved to {out_dir}{pheno_nm}_phenofile.csv')
-    return eid_inst_age # eids, instances and age for the covariate file
+    print(f'Shape after pruning unused columns: {df.shape}')
+    return df, eid_inst_age # eids, instances and age for the covariate file
 
-def make_covarfile(eid_inst_age, cov_list, map_df, out_dir):
+def make_covarfile(eid_inst_age, cov_list, map_df):
     print(f'\nMaking covariate file with {len(cov_list)} covariates')
     df = eid_inst_age
     # remove from cov_list the covariates that are already in df
@@ -88,14 +88,36 @@ def make_covarfile(eid_inst_age, cov_list, map_df, out_dir):
             dfc = pd.read_csv(dfc_path, usecols=['eid', cov])
             dfc = replace_oldeid_neweid(dfc, map_df)
             df = df.merge(dfc, on='eid', how='left')
-
     print(f'Shape of covariate file: {df.shape}')
-    df.to_csv(f'{out_dir}{pheno_nm}_covarfile.csv', index=False)
-    print(f'Covariate file saved to {out_dir}{pheno_nm}_covarfile.csv')
+    return df
+
+def match_pheno_covar(pheno_df, covar_df):
+    print('\nMatching phenofile and covariate file (drop nans)')
+    pheno_df.dropna(inplace=True)
+    covar_df.dropna(inplace=True)
+    pheno_df = pheno_df.loc[pheno_df['eid'].isin(covar_df['eid'])]
+    covar_df = covar_df.loc[covar_df['eid'].isin(pheno_df['eid'])]
+    print(f'Shape of phenofile after matching: {pheno_df.shape}')
+    print(f'Shape of covariate file after matching: {covar_df.shape}')
+    return pheno_df, covar_df
+
+def rename_eid_col(df):
+    df = df.rename(columns={'eid': 'FID'})
+    df['IID'] = df['FID']
+    # have FID and IID as first columns
+    df = df[['FID', 'IID'] + [col for col in df.columns if col not in ['FID', 'IID']]]
+    return df
+
+def save_file(df, out_dir, pheno_nm, file_nm):
+    df = rename_eid_col(df)
+    print(f'Shape of final {file_nm}: {df.shape}')
+    df.to_csv(f'{out_dir}{pheno_nm}_{file_nm}.csv', index=False, sep='\t')
+    print(f'\t{file_nm} saved to {out_dir}{pheno_nm}_{file_nm}.csv')
 
 
 if __name__ == '__main__':
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+    # Params
     map_df = '/NVME/decrypted/ukbb/eid_map_tortuosity_to_vascx.csv'
     pheno_path = '/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/both/true_pred_cole.csv'
     pheno_nm = 'delta_cole'
@@ -112,6 +134,13 @@ if __name__ == '__main__':
         'PC11', 'PC12', 'PC13', 'PC14', 'PC15', 'PC16', 'PC17', 'PC18', 'PC19', 'PC20'
     ]
     out_dir = '/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/both/'
-    eid_inst_age = make_phenofile(pheno_path, pheno_nm, map_df, out_dir)
-    make_covarfile(eid_inst_age, cov_list, map_df, out_dir)
-    print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+    # Make files
+    pheno_df, eid_inst_age = make_phenofile(pheno_path, pheno_nm, map_df)
+    covar_df = make_covarfile(eid_inst_age, cov_list, map_df)
+    # Match files (drop all nans)
+    pheno_df, covar_df = match_pheno_covar(pheno_df, covar_df)
+    # Save phenofile
+    save_file(pheno_df, out_dir, pheno_nm, 'phenofile')
+    # Save covariate file
+    save_file(covar_df, out_dir, pheno_nm, 'covarfile')
+    print('\nEnd:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '\n')
