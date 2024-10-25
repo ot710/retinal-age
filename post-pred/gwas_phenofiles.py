@@ -1,7 +1,8 @@
 '''
-Make phenofiles (phenofile and covariate file) for GWAS analysis with Regenie.
+Make phenofiles (phenofile, covariate file, iids file) for GWAS analysis with Regenie.
 If 2 instances available, use instance 0.
-Output files have the new eids under columns 'FID' and 'IID'. They are matched, without any missing data.
+Output files have the new eids under columns 'FID' and 'IID' (no header for iids). 
+The 3 files have matched cohorts, without any missing data.
 
 Bash command:
 $ nice nohup python3.8 -u gwas_phenofiles.py >> ./out/gwas_phenofiles.out &
@@ -113,6 +114,13 @@ def save_file(df, out_dir, pheno_nm, file_nm):
     print(f'Shape of final {file_nm}: {df.shape}')
     df.to_csv(f'{out_dir}{pheno_nm}_{file_nm}.csv', index=False, sep='\t')
     print(f'\t{file_nm} saved to {out_dir}{pheno_nm}_{file_nm}.csv')
+    return df
+
+def make_save_iids(pheno_df, out_dir):
+    iids = pheno_df[['FID', 'IID']]
+    print(f'\nShape of iids file: {iids.shape}')
+    iids.to_csv(f'{out_dir}iids.txt', index=False, header=False, sep='\t')
+    print(f'\tiids file saved to {out_dir}iids.txt')
 
 
 if __name__ == '__main__':
@@ -140,7 +148,9 @@ if __name__ == '__main__':
     # Match files (drop all nans)
     pheno_df, covar_df = match_pheno_covar(pheno_df, covar_df)
     # Save phenofile
-    save_file(pheno_df, out_dir, pheno_nm, 'phenofile')
+    final_pheno = save_file(pheno_df, out_dir, pheno_nm, 'phenofile')
     # Save covariate file
     save_file(covar_df, out_dir, pheno_nm, 'covarfile')
+    # Make and save iids file
+    make_save_iids(final_pheno, out_dir)
     print('\nEnd:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '\n')
