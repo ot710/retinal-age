@@ -128,32 +128,45 @@ def make_save_iids(pheno_df, out_dir):
 
 if __name__ == '__main__':
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-    # Params
-    map_df = '/NVME/decrypted/ukbb/eid_map_tortuosity_to_vascx.csv'
-    pheno_path = '/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/both/true_pred_cole.csv'
-    pheno_nm = 'delta_cole'
-    cov_list = [
-        'inst',
-        'age',
-        'sex',
-        'age2',
-        'age_sex',
-        'age2_sex',
-        'assessment_centre',
-        'genotype_measurement_batch',
-        'PC1', 'PC2', 'PC3', 'PC4', 'PC5', 'PC6', 'PC7', 'PC8', 'PC9', 'PC10',
-        'PC11', 'PC12', 'PC13', 'PC14', 'PC15', 'PC16', 'PC17', 'PC18', 'PC19', 'PC20'
-    ]
-    out_dir = '/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/both/'
-    # Make files
-    pheno_df, eid_inst_age = make_phenofile(pheno_path, pheno_nm, map_df)
-    covar_df = make_covarfile(eid_inst_age, cov_list, map_df)
-    # Match files (drop all nans)
-    pheno_df, covar_df = match_pheno_covar(pheno_df, covar_df)
-    # Save phenofile
-    final_pheno = save_file(pheno_df, out_dir, pheno_nm, 'phenofile')
-    # Save covariate file
-    save_file(covar_df, out_dir, pheno_nm, 'covarfile')
-    # Make and save iids file
-    make_save_iids(final_pheno, out_dir)
+    for sex_group in ['both', 'female', 'male']:
+        print(f'\nMaking phenofiles for {sex_group} group')
+        # Params
+        map_df = '/NVME/decrypted/ukbb/eid_map_tortuosity_to_vascx.csv'
+        pheno_path = f'/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/{sex_group}/true_pred_cole.csv'
+        pheno_nm = 'delta_cole'
+        if sex_group == 'both': # include sex as covariate
+            cov_list = [
+                'inst',
+                'age',
+                'sex',
+                'age2',
+                'age_sex',
+                'age2_sex',
+                'assessment_centre',
+                'genotype_measurement_batch',
+                'PC1', 'PC2', 'PC3', 'PC4', 'PC5', 'PC6', 'PC7', 'PC8', 'PC9', 'PC10',
+                'PC11', 'PC12', 'PC13', 'PC14', 'PC15', 'PC16', 'PC17', 'PC18', 'PC19', 'PC20'
+            ]
+        else: # exclude sex from covariates
+            cov_list = [
+                'inst',
+                'age',
+                'age2',
+                'assessment_centre',
+                'genotype_measurement_batch',
+                'PC1', 'PC2', 'PC3', 'PC4', 'PC5', 'PC6', 'PC7', 'PC8', 'PC9', 'PC10',
+                'PC11', 'PC12', 'PC13', 'PC14', 'PC15', 'PC16', 'PC17', 'PC18', 'PC19', 'PC20'
+            ]
+        out_dir = f'/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/{sex_group}/'
+        # Make files
+        pheno_df, eid_inst_age = make_phenofile(pheno_path, pheno_nm, map_df)
+        covar_df = make_covarfile(eid_inst_age, cov_list, map_df)
+        # Match files (drop all nans)
+        pheno_df, covar_df = match_pheno_covar(pheno_df, covar_df)
+        # Save phenofile
+        final_pheno = save_file(pheno_df, out_dir, pheno_nm, 'phenofile')
+        # Save covariate file
+        save_file(covar_df, out_dir, pheno_nm, 'covarfile')
+        # Make and save iids file
+        make_save_iids(final_pheno, out_dir)
     print('\nEnd:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '\n')
