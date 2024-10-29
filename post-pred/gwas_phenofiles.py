@@ -82,6 +82,9 @@ def make_covarfile(eid_inst_age, cov_list, map_df):
             print(f'Adding "{cov}" from {dfc_path}')
             dfc = pd.read_csv(dfc_path, usecols=['eid', '22000-0.0'])
             dfc = dfc.rename(columns={'22000-0.0': 'genotype_measurement_batch'})
+            # binarize
+            dfc['genotype_measurement_batch'] = dfc['genotype_measurement_batch'].apply(lambda x: 1 if x>0 else 0)
+            print(f'\tUnique values in genotype_measurement_batch: {dfc["genotype_measurement_batch"].unique()}')
             df = df.merge(dfc, on='eid', how='left')
         elif cov.startswith('PC'):
             dfc_path = '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/diseases_cov/2022_11_23_covar_fix_diseases_cov.csv'
