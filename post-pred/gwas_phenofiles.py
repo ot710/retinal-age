@@ -11,7 +11,7 @@ $ nice nohup python3.8 -u gwas_phenofiles.py >> ./out/gwas_phenofiles.out &
 import pandas as pd
 import datetime
 
-def replace_oldeid_neweid(df, map_df):
+def replace_oldeid_neweid(df, map_df='/NVME/decrypted/ukbb/eid_map_tortuosity_to_vascx.csv'):
     # replace old eid with new eid
     print('Replacing old eids with new eids')
     map_df = pd.read_csv(map_df, header=None)
