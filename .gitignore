@@ -10,6 +10,7 @@ plots/
 results/
 out/
 *.out
+*.pdf
 tutorial5/
 cifar-10-batches-py/
 cifar-10-python.tar.gz
