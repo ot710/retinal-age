@@ -2,7 +2,8 @@
 # Outputs: Kaplan-Meier curves, Cox proportional hazards models, and histograms of the risk score.
 
 # Bash command:
-# $ nice nohup Rscript surv_analysis.R >> ./out/surv_analysis.out &
+# $ nice nohup Rscript surv_analysis.R <outcome_var> >> ./out/surv_analysis.out &
+# where <outcome_var> is the date of event e.g. "date_death_0_0" or "date_mi_0_0"
 
 library(survival)
 library(survminer)
@@ -32,9 +33,14 @@ source(file.path(wd, "stats/sa_utils.R"))
 # the name of the column to be used as the IDP
 SELECTED_IDP = "delta_cole"
 
-# columns storing 1/0 values for death and time-to-event column
-EVENT_DATE_COL = "date_death_0_0"
-EVENT_COL = "death_0_0"
+# columns storing 1/0 values for event and time-to-event column
+# read argument passed in bash command
+args <- commandArgs(trailingOnly = TRUE)
+print(paste("Outcome:", args))
+EVENT_DATE_COL = args[1]
+EVENT_COL = str_replace_all(args[1], "date_", "")
+# EVENT_DATE_COL = "date_death_0_0"
+# EVENT_COL = "death_0_0"
 
 #EVENT_DATE_COL = "date_mi_0_0"
 #EVENT_COL = "mi_0_0"
@@ -97,6 +103,11 @@ carotid_covars = covar_df %>%
   ) %>%
   names()
 
+# covariates to be used in multivariate Cox models as formula (HYPERTENSION OR SBP/DBP?)
+cox_covars_both <- "sex + age_0_0 + ethnicity + townsend_0_0 + income_0_0 + education_0_0 + hypertension + ldl_0_0 + hdl_0_0 + triglycerides_0_0 + diabetes + bmi_0_0 + smoking_0_0 + alcohol_0_0 + sleep_duration_0_0"
+cox_covars_f <- "age_0_0 + ethnicity + townsend_0_0 + income_0_0 + education_0_0 + hypertension + ldl_0_0 + hdl_0_0 + triglycerides_0_0 + diabetes + bmi_0_0 + smoking_0_0 + alcohol_0_0 + sleep_duration_0_0"
+cox_covars_m <- "age_0_0 + ethnicity + townsend_0_0 + income_0_0 + education_0_0 + hypertension + ldl_0_0 + hdl_0_0 + triglycerides_0_0 + diabetes + bmi_0_0 + smoking_0_0 + alcohol_0_0 + sleep_duration_0_0 + testosterone_0_0"
+
 df <- merge(
   x = phenotypes_df,
   y = covar_df,
@@ -113,7 +124,7 @@ df$sex <- as.factor(df$sex)
 df_m <- df[which(df$sex == "M"), ]
 df_f <- df[which(df$sex == "F"), ]
 
-# for the time being, keep only the values associated with the first visit (*_2)
+# for the time being, keep only the values associated with the first visit (*_0)
 # FIXME: in the near future, we will need to consider the first visit for each subject
 #        so that even (*_3) will count for survival analysis etc.
 df <- df %>%
@@ -129,21 +140,6 @@ df <- df %>%
 
 # drop the rows with missing data in the phenotype column
 df <- df[complete.cases(df[, grep("delta_", names(df))]), ]
-
-# # exclude the subjects with cIMT values equal to 0 µm
-# df <- df %>%
-#   filter(imt_mean_120_2 > 0 & imt_mean_150_2 > 0 & imt_mean_210_2 > 0 & imt_mean_240_2 > 0)
-
-# # exclude the subjects with too large IMT
-# df <- df %>%
-#   filter(imt_mean_120_2 < 3 & imt_mean_150_2 < 3 & imt_mean_210_2 < 3 & imt_mean_240_2 < 3)
-
-# df$mean_imt_right_120_150_2 = (df$imt_mean_120_2 + df$imt_mean_150_2) / 2
-# df$mean_imt_left_120_150_2 = (df$imt_mean_210_2 + df$imt_mean_240_2) / 2
-
-# # define the mean CLD and IMT as the mean between all of the four values
-# df$mean_cld_2 = (df$median_val_120_2 + df$median_val_150_2 + df$median_val_210_2 + df$median_val_240_2) / 4
-# df$mean_imt_2 = (df$imt_mean_120_2 + df$imt_mean_150_2 + df$imt_mean_210_2 + df$imt_mean_240_2) / 4
 
 # in every column, if the value is set to "" (empty string), replace it with NA
 df <- df %>%
@@ -183,13 +179,23 @@ df <- df %>%
 # define hypertension as patients with SBP > 140 or DBP > 90
 df$hypertension = ifelse(df$sbp > 140 | df$dbp > 90, 1, 0)
 
+# define diabetes as patients with a non-na age_diabetes_0_0
+df$diabetes = ifelse(!is.na(df$age_diabetes_0_0), 1, 0)
+
+# define ethnicity as a factor based on the first digit
+df$ethnicity = ifelse(str_starts(as.character(df$ethnicity_0_0), "1"), "white",
+                      ifelse(str_starts(as.character(df$ethnicity_0_0), "2"), "mixed",
+                             ifelse(str_starts(as.character(df$ethnicity_0_0), "3"), "asian",
+                                    ifelse(str_starts(as.character(df$ethnicity_0_0), "4"), "black", "other"))))
+
 # ------ Risk Score Definition ------
 
 df$idp_risk = df[, SELECTED_IDP]
 
 #idp_quant = quantile(df$idp_risk, c(0.00, 0.5, 0.99, 1.00))
-#idp_quant = quantile(df$idp_risk, c(0.00, 0.5, 1.00)) # Dennis
-idp_quant = quantile(df$idp_risk, c(0.00, 0.25, 0.5, 0.75, 1.00)) # me
+idp_quant = quantile(df$idp_risk, c(0.00, 0.5, 1.00)) # median split
+# idp_quant = quantile(df$idp_risk, c(0.00, 0.25, 0.5, 0.75, 1.00)) # quartiles
+# idp_quant = quantile(df$idp_risk, c(0.00, 0.2, 0.4, 0.6, 0.8, 1.00)) # quintiles
 n_quantiles = length(idp_quant) - 1
 
 df$idp_risk_group = NA
@@ -202,6 +208,9 @@ for(idx in seq_along(idp_quant[1:n_quantiles])){
 
 df$idp_risk_group = factor(df$idp_risk_group)
 
+# define the standardized (continuous) risk score
+df$idp_z = scale(df$idp_risk)
+
 # ---- Custom Plotting Theme ----
 
 # custom theme with title centered and of specified size
@@ -210,15 +219,15 @@ ggtheme = theme_classic2(base_size = 16, base_family = "sans") + custom_theme
 
 # ------ Risk Histogram (Whole) ------
 
-#palette_all = c("#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#7209b7")
+# palette_all = c("#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#7209b7")
 #palette_all = c("#1f77b4", "#ff7f0e", "#d62728")
-#palette_all = c("#1f77b4","#d62728")
-palette_all = c("#1f77b4", "#2ca02c", "#ff7f0e", "#d62728")
+palette_all = c("#1f77b4","#d62728")
+# palette_all = c("#1f77b4", "#2ca02c", "#ff7f0e", "#d62728")
 
-#group_names = c("Very Low", "Low", "Moderate", "High", "Very High")
+# group_names = c("Very Low", "Low", "Moderate", "High", "Very High")
 #group_names = c("Low", "Moderate", "High")
-#group_names = c("&gt; median", "&lt; median")
-group_names = c("Very Low", "Low", "High", "Very High")
+group_names = c("&gt; median", "&lt; median")
+# group_names = c("Very Low", "Low", "High", "Very High")
 
 plotRiskHist(
   title = "Distribution of Values by Risk Group",
@@ -262,7 +271,10 @@ plotKM(
 
 # ------ COX UVA (Whole) ------
 
-uva <- coxph(Surv(fup_time, event) ~ idp_risk_group, data = df)
+# using quantiles risk groups
+# uva <- coxph(Surv(fup_time, event) ~ idp_risk_group, data = df)
+# using continuous standardized risk score
+uva <- coxph(Surv(fup_time, event) ~ idp_z, data = df)
 uva_summary = summary(uva)
 
 cat(sprintf("UVA - Whole cohort (n = %s); %d events)\n", uva$n, uva$nevent)) 
@@ -275,32 +287,37 @@ if(n_quantiles < 3){
 }
 
 # save table
-write.csv(uva_res_obj$table, file = file.path(wd, "results/both/surv_delta_cole_uva.csv"))
+# write.csv(uva_res_obj$table, file = file.path(wd, "results/both/surv_delta_cole_uva.csv"))
 
 # ------ COX MVA (Whole) ------
 
+# using quantiles risk groups
+# mva <- coxph(
+#   as.formula(paste("Surv(fup_time, event) ~ idp_risk_group +", cox_covars_both)), data = df)
+# using continuous standardized risk score
 mva <- coxph(
-  Surv(fup_time, event) ~ idp_risk_group + sex + age_0_0 + sbp + dbp + hypertension + standing_height_0_0 + bmi_0_0 + smoking_0_0 + alcohol_0_0 + townsend_0_0, data = df)
+  as.formula(paste("Surv(fup_time, event) ~ idp_z +", cox_covars_both)), data = df)
 mva_summary = summary(mva)
 mva_res_obj = groupUVCox(mva_summary)
 
 cat(sprintf("\n\nMVA - Whole cohort (n = %s); %d events)\n", mva$n, mva$nevent)) 
 print(mva_res_obj$table)
 
-write.csv(mva_res_obj$table, file = file.path(wd, "results/both/surv_delta_cole_mva.csv"))
+# write.csv(mva_res_obj$table, file = file.path(wd, "results/both/surv_delta_cole_mva.csv"))
 
 # ------ KM Curves (Females) ------
 
-#palette_females = c("#ffc971", "#ffb627", "#ff9505", "#e2711d", "#cc5803")
+# palette_females = c("#ffc971", "#ffb627", "#ff9505", "#e2711d", "#cc5803")
 #palette_females = c("#ffc971", "#ff9505", "#cc5803")
-#palette_females = c("#ffc971", "#cc5803")
-palette_females = c("#ffc971", "#ffb627", "#ff9505", "#cc5803")
+palette_females = c("#ffc971", "#cc5803")
+# palette_females = c("#ffc971", "#ffb627", "#ff9505", "#cc5803")
 
 df_females = df[which(df$sex == "F"), ]
 
 # re-define the risk group on females only (very different CLD distribution)
-# idp_quant_f = quantile(df_females$idp_risk, c(0.00, 0.5, 1.00)) # Dennis
-idp_quant_f = quantile(df_females$idp_risk, c(0.00, 0.25, 0.5, 0.75, 1.00)) # me
+idp_quant_f = quantile(df_females$idp_risk, c(0.00, 0.5, 1.00)) # median split
+# idp_quant_f = quantile(df_females$idp_risk, c(0.00, 0.25, 0.5, 0.75, 1.00)) # quartiles
+# idp_quant_f = quantile(df_females$idp_risk, c(0.00, 0.2, 0.4, 0.6, 0.8, 1.00)) # quintiles
 n_quantiles_f = length(idp_quant_f) - 1
 
 df_females$idp_risk_group_f = NA
@@ -313,6 +330,8 @@ for(idx in seq_along(idp_quant_f[1:n_quantiles_f])){
 
 df_females$idp_risk_group_f = factor(df_females$idp_risk_group_f)
 
+# continuous risk standardized among females
+df_females$idp_z_f = scale(df_females$idp_risk)
 
 fit <- survfit(Surv(fup_time, event) ~ idp_risk_group_f, data = df_females)
 fit_diff = survdiff(Surv(fup_time, event) ~ idp_risk_group_f, data = df_females)
@@ -333,7 +352,10 @@ plotKM(
 
 # ------ COX UVA (Females) ------
 
-uva <- coxph(Surv(fup_time, event) ~ idp_risk_group_f, data = df_females)
+# using quantiles risk groups
+# uva <- coxph(Surv(fup_time, event) ~ idp_risk_group_f, data = df_females)
+# using continuous standardized risk score
+uva <- coxph(Surv(fup_time, event) ~ idp_z_f, data = df_females)
 uva_summary = summary(uva)
 
 cat(sprintf("\n\nUVA - Females (n = %s; %d events)\n", uva$n, uva$nevent)) 
@@ -345,31 +367,36 @@ if(n_quantiles < 3){
   print(uva_res_obj$table)
 }
 
-write.csv(uva_res_obj$table, file = file.path(wd, "results/both/surv_female_delta_cole_uva.csv"))
+# write.csv(uva_res_obj$table, file = file.path(wd, "results/both/surv_female_delta_cole_uva.csv"))
 
 # ------ COX MVA (Females) ------
 
+# using quantiles risk groups
+# mva <- coxph(
+#   as.formula(paste("Surv(fup_time, event) ~ idp_risk_group +", cox_covars_f)),  data = df_females)
+# using continuous standardized risk score
 mva <- coxph(
-  Surv(fup_time, event) ~ idp_risk_group_f + age_0_0 + sbp + dbp + hypertension + standing_height_0_0 + bmi_0_0 + smoking_0_0 + alcohol_0_0 + townsend_0_0, data = df_females)
+  as.formula(paste("Surv(fup_time, event) ~ idp_z_f +", cox_covars_f)),  data = df_females)
 mva_summary = summary(mva)
 mva_res_obj = groupUVCox(mva_summary)
 
 cat(sprintf("\n\nMVA - Females (n = %s; %d events)\n", mva$n, mva$nevent)) 
 print(mva_res_obj$table)
 
-write.csv(mva_res_obj$table, file = file.path(wd, "results/both/surv_female_delta_cole_mva.csv"))
+# write.csv(mva_res_obj$table, file = file.path(wd, "results/both/surv_female_delta_cole_mva.csv"))
 
 # ------ KM Curves (Males) ------
 
-#palette_males = c("#83d0cb", "#5ea6af", "#397c93", "#266785", "#145277")
+# palette_males = c("#83d0cb", "#5ea6af", "#397c93", "#266785", "#145277")
 #palette_males = c("#83d0cb", "#397c93", "#145277")
-#palette_males = c("#83d0cb", "#145277")
-palette_males = c("#83d0cb", "#5ea6af", "#266785", "#145277")
+palette_males = c("#83d0cb", "#145277")
+# palette_males = c("#83d0cb", "#5ea6af", "#266785", "#145277")
 
 df_males = df[which(df$sex == "M"), ]
 
-# idp_quant_m = quantile(df_males$idp_risk, c(0.00, 0.5, 1.00)) # Dennis
-idp_quant_m = quantile(df_males$idp_risk, c(0.00, 0.25, 0.5, 0.75, 1.00)) # me
+idp_quant_m = quantile(df_males$idp_risk, c(0.00, 0.5, 1.00)) # median split
+# idp_quant_m = quantile(df_males$idp_risk, c(0.00, 0.25, 0.5, 0.75, 1.00)) # quartiles
+# idp_quant_m = quantile(df_males$idp_risk, c(0.00, 0.2, 0.4, 0.6, 0.8, 1.00)) # quintiles
 n_quantiles_m = length(idp_quant_m) - 1
 
 df_males$idp_risk_group_m = NA
@@ -382,6 +409,8 @@ for(idx in seq_along(idp_quant_m[1:n_quantiles_m])){
 
 df_males$idp_risk_group_m = factor(df_males$idp_risk_group_m)
 
+# continuous risk standardized among males
+df_males$idp_z_m = scale(df_males$idp_risk)
 
 fit <- survfit(Surv(fup_time, event) ~ idp_risk_group_m, data = df_males)
 fit_diff = survdiff(Surv(fup_time, event) ~ idp_risk_group_m, data = df_males)
@@ -402,7 +431,10 @@ plotKM(
 
 # ------ COX UVA (Males) ------
 
-uva <- coxph(Surv(fup_time, event) ~ idp_risk_group_m, data = df_males)
+# using quantiles risk groups
+# uva <- coxph(Surv(fup_time, event) ~ idp_risk_group_m, data = df_males)
+# using continuous standardized risk score
+uva <- coxph(Surv(fup_time, event) ~ idp_z_m, data = df_males)
 uva_summary = summary(uva)
 
 cat(sprintf("\n\nUVA - Males (n = %s; %d events)\n", uva$n, uva$nevent)) 
@@ -414,16 +446,20 @@ if(n_quantiles < 3){
   print(uva_res_obj$table)
 }
 
-write.csv(uva_res_obj$table, file = file.path(wd, "results/both/surv_male_delta_cole_uva.csv"))
+# write.csv(uva_res_obj$table, file = file.path(wd, "results/both/surv_male_delta_cole_uva.csv"))
 
 # ------ COX MVA (Males) ------
 
+# using quantiles risk groups
+# mva <- coxph(
+#   as.formula(paste("Surv(fup_time, event) ~ idp_risk_group +", cox_covars_m)),  data = df_males)
+# using continuous standardized risk score
 mva <- coxph(
-  Surv(fup_time, event) ~ idp_risk_group_m + age_0_0 + sbp + dbp + hypertension + standing_height_0_0 + bmi_0_0 + smoking_0_0 + alcohol_0_0 + townsend_0_0, data = df_males)
+  as.formula(paste("Surv(fup_time, event) ~ idp_z_m +", cox_covars_m)),  data = df_males)
 mva_summary = summary(mva)
 mva_res_obj = groupUVCox(mva_summary)
 
 cat(sprintf("\n\nMVA - Males (n = %s; %d events)\n", mva$n, mva$nevent)) 
 print(mva_res_obj$table)
 
-write.csv(mva_res_obj$table, file = file.path(wd, "results/both/surv_male_delta_cole_mva.csv"))
+# write.csv(mva_res_obj$table, file = file.path(wd, "results/both/surv_male_delta_cole_mva.csv"))
