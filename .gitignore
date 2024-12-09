@@ -17,5 +17,5 @@ cifar-10-python.tar.gz
 retfound-env.txt
 =1.5
 .vscode/
-temp.ipynb
-test_notebook.ipynb
+temp*.ipynb
+test*.ipynb
