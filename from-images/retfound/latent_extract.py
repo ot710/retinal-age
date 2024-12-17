@@ -86,11 +86,26 @@ def img_latent_extract(ckpt_dir, img_list_path, n_classes, pretrained=True):
         
     return dctlp #torch.squeeze(features) # remove batch dimension
 
+## Make checkpoints dictionary
+# required ckpt_dict format: {'ckpt_name': [ckpt_path, img_list_path, n_classes]}
+def make_ckpt_dict(pheno, n_ep, groups, n_models, img_list_dir, n_classes):
+    ckpt_dict = {}
+    for group in groups:
+        for i in range(1, n_models+1):
+            if group in ['female', 'male']:
+                annot_file = f'{img_list_dir}{group}_old_eid_{pheno}_qc.csv'
+            else:
+                annot_file = f'{img_list_dir}old_eid_{pheno}_qc.csv'
+            ckpt_dict[f'{pheno}_{n_ep}ep_{group}_model{i}'] = [f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/{pheno}_{n_ep}ep/{group}/fold{i}/checkpoint-best.pth',
+                                                      annot_file,
+                                                      n_classes]
+    return ckpt_dict
+
 
 ## Save pickle file(s) with latents (one file per checkpoint)
 def make_latent_file(ckpt_dict):
     for ckpt, params in ckpt_dict.items():
-        print('extracting latent space from', ckpt, 'checkpoints')
+        print('\nextracting latent space from', ckpt, 'checkpoints')
         if ckpt.startswith('pretrained'):
             latent_dict = img_latent_extract(params[0], params[1], params[2], pretrained=True)
         else:
@@ -104,28 +119,15 @@ def make_latent_file(ckpt_dict):
 ## Run
 if __name__ == '__main__':
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-    # required ckpt_dict format: {'ckpt_name': [ckpt_path, img_list_path, n_classes]}
-    ckpt_dict = {'age_50ep_both_model1':
-                ['/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/both/fold1/checkpoint-best.pth',
-                '/NVME/decrypted/scratch/olga/data/retinal-age/old_eid_age_qc.csv',
-                1],
-                'age_50ep_both_model2':
-                ['/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/both/fold2/checkpoint-best.pth',
-                '/NVME/decrypted/scratch/olga/data/retinal-age/old_eid_age_qc.csv',
-                1],
-                'age_50ep_both_model3':
-                ['/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/both/fold3/checkpoint-best.pth',
-                '/NVME/decrypted/scratch/olga/data/retinal-age/old_eid_age_qc.csv',
-                1],
-                'age_50ep_both_model4':
-                ['/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/both/fold4/checkpoint-best.pth',
-                '/NVME/decrypted/scratch/olga/data/retinal-age/old_eid_age_qc.csv',
-                1],
-                'age_50ep_both_model5':
-                ['/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/both/fold5/checkpoint-best.pth',
-                '/NVME/decrypted/scratch/olga/data/retinal-age/old_eid_age_qc.csv',
-                1]
-                }
+
+    ckpt_dict = make_ckpt_dict(
+        pheno = 'age',
+        n_ep = 50,
+        groups = ['both', 'female', 'male'], 
+        n_models = 5, 
+        img_list_dir = f'/NVME/decrypted/scratch/olga/data/retinal-age/',
+        n_classes = 1)
+    
     print(ckpt_dict)
 
     make_latent_file(ckpt_dict)
