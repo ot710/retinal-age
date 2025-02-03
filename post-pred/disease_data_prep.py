@@ -85,136 +85,223 @@ def prep_ukb_dataset(
     return ukb_all
 
 
-def format_cov_data(df):
+def format_data(df):
     # SBP and DBP defined as the average between the two readings if the subjects have two measurements
     # otherwise, a single measurement is used
-    df['sbp'] = df[['sbp_0_0', 'sbp_0_1']].mean(axis=1, skipna=True)
-    df['dbp'] = df[['dbp_0_0', 'dbp_0_1']].mean(axis=1, skipna=True)
+    df['sbp_0'] = df[['sbp_0_0', 'sbp_0_1']].mean(axis=1, skipna=True)
+    df['dbp_0'] = df[['dbp_0_0', 'dbp_0_1']].mean(axis=1, skipna=True)
+    df['sbp_1'] = df[['sbp_1_0', 'sbp_1_1']].mean(axis=1, skipna=True)
+    df['dbp_1'] = df[['dbp_1_0', 'dbp_1_1']].mean(axis=1, skipna=True)
+
+    # waist/hip ratio
+    df['whr_0'] = df['waist_0'] / df['hip_0']
+    df['whr_1'] = df['waist_1'] / df['hip_1']
+
+    # neutrophil/lymphocyte ratio when non-zero values
+    df['nlr_0'] = np.nan
+    df['nlr_1'] = np.nan
+    df.loc[(df['neutrophil_0'] > 0) & (df['lymphocyte_0'] > 0), 'nlr_0'] = df['neutrophil_0'] / df['lymphocyte_0']
+    df.loc[(df['neutrophil_1'] > 0) & (df['lymphocyte_1'] > 0), 'nlr_1'] = df['neutrophil_1'] / df['lymphocyte_1']
 
     # define medication by type for both sexes
-    df['med_chol'] = ((df['m_med_0_0']==1) | (df['m_med_0_1']==1) | (df['m_med_0_2']==1) | (df['f_med_0_0']==1) | (df['f_med_0_1']==1) | (df['f_med_0_2']==1) | (df['f_med_0_3']==1)).astype(int)
-    df['med_bp'] = ((df['m_med_0_0']==2) | (df['m_med_0_1']==2) | (df['m_med_0_2']==2) | (df['f_med_0_0']==2) | (df['f_med_0_1']==2) | (df['f_med_0_2']==2) | (df['f_med_0_3']==2)).astype(int)
-    df['med_diab'] = ((df['m_med_0_0']==3) | (df['m_med_0_1']==3) | (df['m_med_0_2']==3) | (df['f_med_0_0']==3) | (df['f_med_0_1']==3) | (df['f_med_0_2']==3) | (df['f_med_0_3']==3)).astype(int)
-    df['med_hrt'] = ((df['f_med_0_0']==4) | (df['f_med_0_1']==4) | (df['f_med_0_2']==4) | (df['f_med_0_3']==4)).astype(int)
-    df['med_contr'] = ((df['f_med_0_0']==5) | (df['f_med_0_1']==5) | (df['f_med_0_2']==5) | (df['f_med_0_3']==5)).astype(int)
+    df['med_chol_0'] = ((df['m_med_0_0']==1) | (df['m_med_0_1']==1) | (df['m_med_0_2']==1) | (df['f_med_0_0']==1) | (df['f_med_0_1']==1) | (df['f_med_0_2']==1) | (df['f_med_0_3']==1)).astype(int)
+    df['med_chol_1'] = ((df['m_med_1_0']==1) | (df['m_med_1_1']==1) | (df['m_med_1_2']==1) | (df['f_med_1_0']==1) | (df['f_med_1_1']==1) | (df['f_med_1_2']==1) | (df['f_med_1_3']==1)).astype(int)
+    df['med_bp_0'] = ((df['m_med_0_0']==2) | (df['m_med_0_1']==2) | (df['m_med_0_2']==2) | (df['f_med_0_0']==2) | (df['f_med_0_1']==2) | (df['f_med_0_2']==2) | (df['f_med_0_3']==2)).astype(int)
+    df['med_bp_1'] = ((df['m_med_1_0']==2) | (df['m_med_1_1']==2) | (df['m_med_1_2']==2) | (df['f_med_1_0']==2) | (df['f_med_1_1']==2) | (df['f_med_1_2']==2) | (df['f_med_1_3']==2)).astype(int)
+    df['med_diab_0'] = ((df['m_med_0_0']==3) | (df['m_med_0_1']==3) | (df['m_med_0_2']==3) | (df['f_med_0_0']==3) | (df['f_med_0_1']==3) | (df['f_med_0_2']==3) | (df['f_med_0_3']==3)).astype(int)
+    df['med_diab_1'] = ((df['m_med_1_0']==3) | (df['m_med_1_1']==3) | (df['m_med_1_2']==3) | (df['f_med_1_0']==3) | (df['f_med_1_1']==3) | (df['f_med_1_2']==3) | (df['f_med_1_3']==3)).astype(int)
+    df['med_hrt_0'] = ((df['f_med_0_0']==4) | (df['f_med_0_1']==4) | (df['f_med_0_2']==4) | (df['f_med_0_3']==4)).astype(int)
+    df['med_hrt_1'] = ((df['f_med_1_0']==4) | (df['f_med_1_1']==4) | (df['f_med_1_2']==4) | (df['f_med_1_3']==4)).astype(int)
+    df['med_contr_0'] = ((df['f_med_0_0']==5) | (df['f_med_0_1']==5) | (df['f_med_0_2']==5) | (df['f_med_0_3']==5)).astype(int)
+    df['med_contr_1'] = ((df['f_med_1_0']==5) | (df['f_med_1_1']==5) | (df['f_med_1_2']==5) | (df['f_med_1_3']==5)).astype(int)
 
     # define dyslipidemia as subjects with cholesterol >= 5 or HDL <= 1 or LDL >=4.1 or triglycerides >= 2.2 or cholesterol medication
-    df['dyslipidemia'] = ((df['cholesterol_0_0']>=5) | (df['hdl_0_0']<=1) | (df['ldl_0_0']>=4.1) | (df['triglycerides_0_0']>=2.2) | (df['med_chol'])).astype(int)
+    df['dyslipidemia_0'] = ((df['cholesterol_0']>=5) | (df['hdl_0']<=1) | (df['ldl_0']>=4.1) | (df['triglycerides_0']>=2.2) | (df['med_chol_0'])).astype(int)
+    df['dyslipidemia_1'] = ((df['cholesterol_1']>=5) | (df['hdl_1']<=1) | (df['ldl_1']>=4.1) | (df['triglycerides_1']>=2.2) | (df['med_chol_1'])).astype(int)
 
     # define hypertension as subjects with SBP > 140 or DBP > 90 or BP medication
-    df['hypertension'] = ((df['sbp']>140) | (df['dbp']>90) | (df['med_bp'])).astype(int)
+    df['hypertension_0'] = ((df['sbp_0']>140) | (df['dbp_0']>90) | (df['med_bp_0'])).astype(int)
+    df['hypertension_1'] = ((df['sbp_1']>140) | (df['dbp_1']>90) | (df['med_bp_1'])).astype(int)
 
-    # define diabetes as subjects with a non-na age_diabetes_0_0 or glucose > 7 or diabetes medication
+    # define diabetes as subjects with a non-na age_diabetes_0, glucose>=11.1, HbA1c>=48, or diabetes medication
     # see https://doi.org/10.1038/s41467-023-36013-1
-    df['diabetes'] = ((df['age_diabetes_0_0'].notna()) | (df['glucose_0_0']>=11.1) | (df['hba1c_0_0']>=48) | (df['med_diab'])).astype(int)
+    df['diabetes_0'] = ((df['age_diabetes_0'].notna()) | (df['glucose_0']>=11.1) | (df['hba1c_0']>=48) | (df['med_diab_0'])).astype(int)
+    df['diabetes_1'] = ((df['age_diabetes_1'].notna()) | (df['glucose_1']>=11.1) | (df['hba1c_1']>=48) | (df['med_diab_1'])).astype(int)
 
     # define ethnicity as factor based on the first digit (white vs non-white)
-    df['ethnicity_w'] = df['ethnicity_0_0'].astype(str).str.startswith('1').astype(int)
+    df['ethnicity_w'] = df['ethnicity_0'].astype(str).str.startswith('1').astype(int)
 
-    # define education as low (1), medium (2), high (3) following ISCED classification
-    # hi2lo_order = [1, 5, 6, 2, 3, 4, -7] # highest to lowest in UKB data
-    # ukb2cat = {1:3, 5:3, 6:2, 2:2, 3:1, 4:1, -7:1, -3:np.nan} # corresponding category (1=low, 3=high)
-    # alternatively, keep all categories but order from lowest to highest
-    ukb2cat = {-7:0, 4:1, 3:2, 2:3, 6:4, 5:5, 1:6, -3:np.nan} # reordered (1=low, 7=high)
+    # define education as low (1), medium (2), high (3) following https://doi.org/10.1016/j.eclinm.2020.100658
+    # hi2lo_order = [1, 5, 6, 2, 3, 4, -7] # longest to shortest edu in yrs according to ISCED
+    edu2cat = {1:3, 2:2, 3:2, 4:1, 5:1, 6:1, -7:1, -3:np.nan} # corresponding category (1=low, 3=high)
+    # alternatively, keep all categories but order from longest to shortest edu (ISCED)
+    # edu2cat = {-7:0, 4:1, 3:2, 2:3, 6:4, 5:5, 1:6, -3:np.nan} # reordered (1=low, 7=high)
     # map all ea variables using the ukb2cat dictionary
-    df[['ea_0_0', 'ea_0_1', 'ea_0_2', 'ea_0_3', 'ea_0_4', 'ea_0_5']] = df[['ea_0_0', 'ea_0_1', 'ea_0_2', 'ea_0_3', 'ea_0_4', 'ea_0_5']].replace(ukb2cat)
+    df[['ea_0_0', 'ea_0_1', 'ea_0_2', 'ea_0_3', 'ea_0_4', 'ea_0_5', 'ea_1_0', 'ea_1_1', 'ea_1_2', 'ea_1_3', 'ea_1_4', 'ea_1_5']] = df[['ea_0_0', 'ea_0_1', 'ea_0_2', 'ea_0_3', 'ea_0_4', 'ea_0_5', 'ea_1_0', 'ea_1_1', 'ea_1_2', 'ea_1_3', 'ea_1_4', 'ea_1_5']].replace(edu2cat)
     # take the highest value across all non-nan variables
-    df['education'] = df[['ea_0_0', 'ea_0_1', 'ea_0_2', 'ea_0_3', 'ea_0_4', 'ea_0_5']].max(axis=1, skipna=True)
+    df['edu_cat_0'] = df[['ea_0_0', 'ea_0_1', 'ea_0_2', 'ea_0_3', 'ea_0_4', 'ea_0_5']].max(axis=1, skipna=True)
+    df['edu_cat_1'] = df[['ea_1_0', 'ea_1_1', 'ea_1_2', 'ea_1_3', 'ea_1_4', 'ea_1_5']].max(axis=1, skipna=True)
 
-    # for smoking, alcohol, sleep, and income, replace -1, -3 and -7 with NA
-    vars_w_neg = ["smoking_0_0", "alcohol_0_0", "sleep_duration_0_0", "income_0_0"]
-    df[vars_w_neg] = df[vars_w_neg].replace([-1, -3, -7], np.nan)
+    # income as low (1), medium (2), high(3) --> find reference paper
+    inc2cat = {1:1, 2:2, 3:2, 4:3, 5:3, -1:np.nan, -3:np.nan}
+    df['income_cat_0'] = df['income_0'].replace(inc2cat)
+    df['income_cat_1'] = df['income_1'].replace(inc2cat)
 
-    # standardize continuous variables
-    con_var = ['age_0_0', 'cholesterol_0_0', 'hdl_0_0', 'ldl_0_0', 'testosterone_0_0', 'glucose_0_0',
-               'hba1c_0_0', 'triglycerides_0_0', 'townsend_0_0', 'sleep_duration_0_0', 'bmi_0_0', 
-               'sbp', 'dbp']
+    # replace any negative value by nan except in Townsend
+    except_cols = ['townsend']
+    for col in df.columns:
+        if col not in except_cols:
+            df.loc[df[col] < 0, col] = np.nan
+    
+    # smoking current vs never and former vs never
+    df['smoking_cur_vs_nev_0'] = np.nan
+    df.loc[df['smoking_0'] == 2, 'smoking_cur_vs_nev_0'] = 1 # current
+    df.loc[df['smoking_0'] == 0, 'smoking_cur_vs_nev_0'] = 0 # never
+    df['smoking_for_vs_nev_0'] = np.nan
+    df.loc[df['smoking_0'] == 1, 'smoking_for_vs_nev_0'] = 1 # former
+    df.loc[df['smoking_0'] == 0, 'smoking_for_vs_nev_0'] = 0 # never
+    df['smoking_cur_vs_nev_1'] = np.nan
+    df.loc[df['smoking_1'] == 2, 'smoking_cur_vs_nev_1'] = 1 # current
+    df.loc[df['smoking_1'] == 0, 'smoking_cur_vs_nev_1'] = 0 # never
+    df['smoking_for_vs_nev_1'] = np.nan
+    df.loc[df['smoking_1'] == 1, 'smoking_for_vs_nev_1'] = 1 # former
+    df.loc[df['smoking_1'] == 0, 'smoking_for_vs_nev_1'] = 0 # never
+
+    # alcohol regular (1,2,3) vs never (6) and occasional (4,5) vs never (6)
+    df['alcohol_reg_vs_nev_0'] = np.nan
+    df.loc[df['alcohol_0'] <= 3, 'alcohol_reg_vs_nev_0'] = 1 # regular
+    df.loc[df['alcohol_0'] == 6, 'alcohol_reg_vs_nev_0'] = 0 # never
+    df['alcohol_occ_vs_nev_0'] = np.nan
+    df.loc[(df['alcohol_0']==4) | (df['alcohol_0']==5), 'alcohol_occ_vs_nev_0'] = 1 # occasional
+    df.loc[df['alcohol_0'] == 6, 'alcohol_occ_vs_nev_0'] = 0 # never
+    df['alcohol_reg_vs_nev_1'] = np.nan
+    df.loc[df['alcohol_1'] <= 3, 'alcohol_reg_vs_nev_1'] = 1 # regular
+    df.loc[df['alcohol_1'] == 6, 'alcohol_reg_vs_nev_1'] = 0 # never
+    df['alcohol_occ_vs_nev_1'] = np.nan
+    df.loc[(df['alcohol_1']==4) | (df['alcohol_1']==5), 'alcohol_occ_vs_nev_1'] = 1 # occasional
+    df.loc[df['alcohol_1'] == 6, 'alcohol_occ_vs_nev_1'] = 0 # never
+    
+    # log-transformed pack-years
+    df['log_pack_years_0'] = (df['pack_years_0']+1).transform(np.log)
+    df['log_pack_years_1'] = (df['pack_years_1']+1).transform(np.log)
+
+    # standardize continuous variables and remove outliers (|z|>4)
+    con_var = ['cholesterol_0', 'cholesterol_1', 'hdl_0', 'hdl_1', 'ldl_0', 'ldl_1',
+               'testosterone_0', 'testosterone_1', 'glucose_0', 'glucose_1', 'hba1c_0', 'hba1c_1',
+               'triglycerides_0', 'triglycerides_1', 'log_pack_years_0', 'log_pack_years_1', 
+               'sleep_duration_0', 'sleep_duration_1', 'bmi_0', 'bmi_1', 'townsend',
+               'sbp_0', 'sbp_1', 'dbp_0', 'dbp_1', 'whr_0', 'whr_1',
+               'crp_0', 'crp_1', 'nlr_0', 'nlr_1', 'leukocyte_0', 'leukocyte_1', 'igf1_0', 'igf1_1']
     for var in con_var:
         df[f'{var}_z'] = (df[var] - df[var].mean()) / df[var].std()
+        df.loc[df[f'{var}_z'].abs() > 4, f'{var}_z'] = np.nan
 
     # drop ununsed columns
     df.drop(columns=[
-        'sbp_0_0', 'sbp_0_1', 'dbp_0_0', 'dbp_0_1', 'age_diabetes_0_0', 'ethnicity_0_0', 
-        'ea_0_0', 'ea_0_1', 'ea_0_2', 'ea_0_3', 'ea_0_4', 'ea_0_5', 
-        'm_med_0_0', 'm_med_0_1', 'm_med_0_2', 'f_med_0_0', 'f_med_0_1', 'f_med_0_2', 'f_med_0_3'
+        'sbp_0_0', 'sbp_0_1', 'dbp_0_0', 'dbp_0_1', 'sbp_1_0', 'sbp_1_1', 'dbp_1_0', 'dbp_1_1',
+        'waist_0', 'hip_0', 'waist_1', 'hip_1', 'age_diabetes_0', 'age_diabetes_1', 'ethnicity_0', 
+        'pack_years_0', 'pack_years_1', 'neutrophil_0', 'neutrophil_1', 'lymphocyte_0', 'lymphocyte_1',
+        'ea_0_0', 'ea_0_1', 'ea_0_2', 'ea_0_3', 'ea_0_4', 'ea_0_5',
+        'ea_1_0', 'ea_1_1', 'ea_1_2', 'ea_1_3', 'ea_1_4', 'ea_1_5',
+        'm_med_0_0', 'm_med_0_1', 'm_med_0_2', 'm_med_1_0', 'm_med_1_1', 'm_med_1_2',
+        'f_med_0_0', 'f_med_0_1', 'f_med_0_2', 'f_med_0_3', 'f_med_1_0', 'f_med_1_1', 
+        'f_med_1_2', 'f_med_1_3'
         ] + con_var, inplace=True)
     
     return df
 
 
-def format_outcome_data(df):
+def format_surv_outcome_data(df):
     return df
 
 
-def simple_impute(df, cat_var):
+def prep_pheno_file(
+        pheno_dir = '/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/',
+        sex = 'both',
+        pheno_file = 'true_pred_cole.csv',
+        pheno_list = ['delta_cole'],
+        inst2keep = 'first' # default 'zero' (inst 0 only), alt. 'first' (first available inst)
+        ):
+    """
+    Prepare the phenotype files for specified sex group and instance to keep.
+    """
+    df = pd.read_csv(f'{pheno_dir}{sex}/{pheno_file}', usecols=['eid', 'inst', 'true'] + pheno_list)
+    if inst2keep == 'zero':
+        df = df[df['inst'] == 0]
+        df = df.drop(columns=['inst'])
+    elif inst2keep == 'first':
+        df = df.sort_values(by='inst')
+        df = df.drop_duplicates(subset='eid', keep='first')
+    df = gpf.replace_oldeid_neweid(df)
+    df.rename(columns={'true': 'age'}, inplace=True)
+    df['age2'] = df['age']**2
+    # z-score age, age2 and delta_cole
+    for var in ['age', 'age2'] + pheno_list:
+        df[f'{var}_z'] = (df[var] - df[var].mean()) / df[var].std()
+    df.drop(columns=['age', 'age2'] + pheno_list, inplace=True)
+    return df
+
+
+def simple_impute(df, var_list_type_dict):
     # replace NaNs with the mean (for continuous) or the mode (for categorical) of the column
     imp_df = df.copy()
     imp_mean = SimpleImputer(strategy='mean')
     imp_mode = SimpleImputer(strategy='most_frequent')
-    for col in imp_df.columns:
-        if col != 'eid':
-            # # exception for testosterone --> impute only for males # commented since females have it too
-            # if col == 'testosterone_0_0':
-            #     imp_df.loc[imp_df['sex_m']==1, col] = imp_mean.fit_transform(imp_df.loc[imp_df['sex_m']==1, [col]])
-            if col in cat_var:
-                print(f'Imputing {col} with mode')
-                imp_df[col] = imp_mode.fit_transform(imp_df[[col]])
-            else:
-                print(f'Imputing {col} with mean')
-                imp_df[col] = imp_mean.fit_transform(imp_df[[col]])
+    for var, typ in var_list_type_dict.items():
+        if typ == 'cat':
+            print(f'Imputing {var} with mode')
+            imp_df[var] = imp_mode.fit_transform(imp_df[[var]])
+        else:
+            print(f'Imputing {var} with mean')
+            imp_df[var] = imp_mean.fit_transform(imp_df[[var]])
     return imp_df
 
-def knn_impute(df, k, cat_var): # k should be odd to avoid 0.5 values in binary variables
-    # replace NaNs with the mean of k-nearest neighbors
+def multivariate_impute(df, var_list_type_dict, method, k=5):
     imp_df = df.copy()
-    imp_knn = KNNImputer(n_neighbors=k)
-    imp_df.iloc[:, 1:] = imp_knn.fit_transform(imp_df.iloc[:, 1:])
+    # replace np.nans with value 9999 in columns we want to impute
+    for var, _ in var_list_type_dict.items():
+        imp_df[var].replace(np.nan, 9999, inplace=True)
+    if method == 'knn':
+        # note: k should be odd to avoid 0.5 values in binary variables
+        imp_knn = KNNImputer(n_neighbors=k, missing_values=9999)
+        imp_df = imp_knn.fit_transform(imp_df)
+    elif method == 'iter':
+        imp_iter = IterativeImputer(max_iter=10, missing_values=9999, random_state=33)
+        imp_df = imp_iter.fit_transform(imp_df)
     # round categorical variables
-    for var in cat_var:
-        print(f'Rounding {var} imputed values to closest integer')
-        imp_df[var] = imp_df[var].round().astype(int)
+    for var, typ in var_list_type_dict.items():
+        if typ == 'cat':
+            print(f'Rounding {var} imputed values to closest integer')
+            imp_df[var] = imp_df[var].round().astype(int)
     # clip income to 1-5 range
-    imp_df['income_0_0'].clip(1, 5, inplace=True)
-    return imp_df
-
-def iter_impute(df, cat_var):
-    # impute missing values using the IterativeImputer
-    imp_df = df.copy()
-    imp_iter = IterativeImputer(max_iter=10, random_state=33)
-    imp_df.iloc[:, 1:] = imp_iter.fit_transform(imp_df.iloc[:, 1:])
-    # round categorical variables values
-    for var in cat_var:
-        print(f'Rounding {var} imputed values to closest integer')
-        imp_df[var] = imp_df[var].round().astype(int)
-    # clip income to 1-5 range
-    imp_df['income_0_0'].clip(1, 5, inplace=True)
+    imp_df[['income']].clip(1, 5, inplace=True)
     return imp_df
 
 
-def prep_cov_file(
+def prep_data_file(
         ukb_data_dir = '/NVME/decrypted/UKbiobank_90947',
         covar_selection_path = '/NVME/decrypted/scratch/olga/data/retinal-age/disease_cov_fields.csv',
         out_dir = '/NVME/decrypted/scratch/olga/data/retinal-age/',
-        out_name = 'disease_cov',
-        do_simple_impute = True,
+        out_cov_name = 'disease_cov',
+        do_simple_impute = False,
         do_knn_impute = False,
-        do_iter_impute = True,
-        cat_var = ['ethnicity_w', 'alcohol_0_0', 'smoking_0_0', 'education', 'income_0_0']
+        do_iter_impute = False,
+        var_list_type_dict = {'income': 'cat'}
         ):
     """
-    Prepare and save the covariate file.
+    Prepare and save the main data file.
     """
-    print("Preparing covariate file...")
+    print("Preparing main data file...")
     
     # prepare the UKB data
     ukb_all = prep_ukb_dataset(ukb_data_dir, covar_selection_path)
 
     # clean the data
-    clean_df = format_cov_data(ukb_all)
+    clean_df = format_data(ukb_all)
 
     # save clean (unimputed) dataset
-    clean_df.to_csv(f'{out_dir}{out_name}.csv', index=False)
-    print(f"Saved preprocessed dataset to {out_dir}{out_name}.csv")
+    clean_df.to_csv(f'{out_dir}{out_cov_name}.csv', index=False)
+    print(f"Saved preprocessed dataset to {out_dir}{out_cov_name}.csv")
 
     # check for missing data in each column
     print("Checking for missing data...")
@@ -222,38 +309,59 @@ def prep_cov_file(
         n_mis = clean_df[col].isnull().sum()
         print(f"\t{col} has {n_mis} ({np.round(n_mis/len(clean_df[col])*100, 2)}%) missing values")
 
-    # perform Little's MCAR test
-    mt = MCARTest(method="little")
-    pval = mt.little_mcar_test(clean_df)
-    print(f"Little's MCAR test: p = {pval} (p < 0.05 indicates data is not MCAR)")
+    # # perform Little's MCAR test
+    # mt = MCARTest(method="little")
+    # pval = mt.little_mcar_test(clean_df)
+    # print(f"Little's MCAR test: p = {pval} (p < 0.05 indicates data is not MCAR)")
 
     if do_simple_impute:
         print("Performing simple imputation (replace with mean or mode)...")
-        sim_imp_df = simple_impute(clean_df, cat_var=cat_var)
-        sim_imp_df.to_csv(f'{out_dir}{out_name}_imputed_simple.csv', index=False)
-        print(f"Saved imputed dataset to {out_dir}{out_name}_imputed_simple.csv")
+        sim_imp_df = simple_impute(clean_df, var_list_type_dict)
+        sim_imp_df.to_csv(f'{out_dir}{out_cov_name}_imputed_simple.csv', index=False)
+        print(f"Saved imputed dataset to {out_dir}{out_cov_name}_imputed_simple.csv")
 
     if do_knn_impute:
         print("Performing KNN imputation (replace with mean of k-nearest neighbors)...")
-        knn_imp_df = knn_impute(clean_df, k=5, cat_var=cat_var) # k should be odd
-        knn_imp_df.to_csv(f'{out_dir}{out_name}_imputed_knn.csv', index=False)
-        print(f"Saved imputed dataset to {out_dir}{out_name}_imputed_knn.csv")
+        knn_imp_df = multivariate_impute(clean_df, var_list_type_dict, method='knn')
+        knn_imp_df.to_csv(f'{out_dir}{out_cov_name}_imputed_knn.csv', index=False)
+        print(f"Saved imputed dataset to {out_dir}{out_cov_name}_imputed_knn.csv")
         
     if do_iter_impute:
         print("Performing iterative imputation (predict value from other columns)...")
-        iter_imp_df = iter_impute(clean_df, cat_var=cat_var)
-        iter_imp_df.to_csv(f'{out_dir}{out_name}_imputed_iter.csv', index=False)
-        print(f"Saved imputed dataset to {out_dir}{out_name}_imputed_iter.csv")
+        iter_imp_df = multivariate_impute(clean_df, var_list_type_dict, method='iter')
+        iter_imp_df.to_csv(f'{out_dir}{out_cov_name}_imputed_iter.csv', index=False)
+        print(f"Saved imputed dataset to {out_dir}{out_cov_name}_imputed_iter.csv")
+
+    # merge with pheno data for each sex group
+    for sex in ['both', 'female', 'male']:
+        print(f'Merging with {sex} pheno data...')
+        # make pheno df
+        pheno_df = prep_pheno_file(sex=sex, inst2keep='first')
+        # merge with clean_df
+        df = pd.merge(clean_df, pheno_df, on='eid', how='right')
+        for col in df.columns:
+            if col.endswith('_0'):
+                col_name = col[:-2]
+                df.loc[df['inst']==0, col_name] = df[col]
+                df.loc[df['inst']==1, col_name] = df[col_name+'_1']
+                df = df.drop(columns=[col, col_name+'_1'])
+            elif col.endswith('_0_z'):
+                col_name = col[:-4]
+                df.loc[df['inst']==0, col_name+'_z'] = df[col]
+                df.loc[df['inst']==1, col_name+'_z'] = df[col_name+'_1_z']
+                df = df.drop(columns=[col, col_name+'_1_z'])
+        df.to_csv(f'{out_dir}disease_assoc_data_{sex}.csv', index=False)
+        print(f"Saved merged dataset to {out_dir}disease_assoc_data_{sex}.csv")
 
 
-def prep_outcome_file(
+def prep_surv_outcome_file(
         ukb_data_dir = '/NVME/decrypted/UKbiobank_90947',
         var_selection_path = '/NVME/decrypted/scratch/olga/data/retinal-age/disease_outcome_fields.csv',
         out_dir = '/NVME/decrypted/scratch/olga/data/retinal-age/',
-        out_name = 'disease_outcomes'
+        out_name = 'surv_outcomes'
         ):
     """
-    Prepare and save the outcome file.
+    Prepare and save the survival analysis outcome file.
     """
     print("Preparing outcome file...")
 
@@ -261,38 +369,16 @@ def prep_outcome_file(
     ukb_all = prep_ukb_dataset(ukb_data_dir, var_selection_path)
 
     # clean the data
-    clean_df = format_outcome_data(ukb_all)
+    clean_df = format_surv_outcome_data(ukb_all)
 
     # save clean outcome dataset
     clean_df.to_csv(f'{out_dir}{out_name}.csv', index=False)
     print(f"Saved disease outcome dataset to {out_dir}{out_name}.csv")
 
 
-def prep_pheno_file(
-        pheno_df = '/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/both/true_pred_cole.csv',
-        pheno_list = ['delta_cole'],
-        inst2keep = 'zero', # default 'zero' (inst 0 only), alt. 'first' (first available inst)
-        out_dir = '/NVME/decrypted/scratch/olga/data/retinal-age/',
-        out_name = 'disease_pheno'
-        ):
-    """
-    Prepare and save the phenotype file.
-    """
-    df = pd.read_csv(pheno_df, usecols=['eid', 'inst'] + pheno_list)
-    if inst2keep == 'zero':
-        df = df[df['inst'] == 0]
-    elif inst2keep == 'first':
-        df = df.sort_values(by='inst')
-        df = df.drop_duplicates(subset='eid', keep='first')
-    df = df.drop(columns=['inst'])
-    df = gpf.replace_oldeid_neweid(df)
-    df.to_csv(f'{out_dir}{out_name}.csv', index=False)
-    print(f"Saved phenotype file to {out_dir}{out_name}.csv")
-
-
 if __name__ == "__main__":
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-    prep_cov_file()
-    prep_outcome_file()
-    prep_pheno_file()
+    prep_data_file()
+    prep_surv_outcome_file()
+    # prep_pheno_file() # not used (integrated to prep_data_file)
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
