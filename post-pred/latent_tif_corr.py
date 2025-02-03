@@ -61,24 +61,64 @@ def make_tif_df(latent_df, tif_files_cols):
     
 def latent_tif_clustermap(latent_df, tif_df, fold, n_latents=1024, out_dir=None):
     """
-    Plot a clustermap of the correlation matrix between latents and TIFs (+age) for a given fold.
+    Plot a clustermap of the correlation matrix between latents and TIFs for a given fold.
     """
-    tif_list = [col for col in tif_df.columns if col!='fold']
+    tif_list = [col for col in tif_df.columns if col not in ['fold', 'age']]
     total_df = latent_df.merge(tif_df, left_index=True, right_index=True, how='left')
     total_df = total_df.drop(columns=['fold_x'])
     total_df = total_df.rename(columns={'fold_y': 'fold'})
     total_df.dropna(inplace=True)
     fold_df = total_df[total_df['fold'] == fold]
     lvs = [str(i) for i in range(n_latents)]
-    tifs = tif_list + ['age']
-    # compute the correlation matrix between latents and tifs (+age)
+    tifs = tif_list
+    # compute the correlation matrix between latents and tifs
     print(f'Computing correlation matrix for fold {fold}...')
-    corr_matrix = fold_df[lvs + tifs].corr().loc[lvs, tifs]
+    corr_matrix = fold_df[tifs + lvs].corr().loc[tifs, lvs]
     # clustermap of correlations
+    ylabels_dict = {
+        'std_intensity': 'Intensity std',
+        'mean_intensity': 'Mean intensity',
+        'medianDiameter_all': 'Median diameter',
+        'tau1_all': 'Tortuosity',
+        'medianDiameter_artery': 'Median diameter artery',
+        'tau1_artery': 'Tortuosity artery',
+        'medianDiameter_vein': 'Median diameter vein',
+        'tau1_vein': 'Tortuosity vein',
+        'bifurcations': 'Bifurcations',
+        'D_std': 'Diameter std',
+        'D_A_std': 'Diameter std artery',
+        'D_V_std': 'Diameter std vein',
+        'mean_angle_taa': 'Temporal angle artery',
+        'mean_angle_tva': 'Temporal angle vein',
+        'eq_CRAE': 'CRAE',
+        'eq_CRVE': 'CRVE',
+        'ratio_CRAE_CRVE': 'CRAE/CRVE',
+        'VD_orig_all': 'Vascular density',
+        'VD_orig_artery': 'Vascular density artery',
+        'VD_orig_vein': 'Vascular density vein',
+        'ratio_AV_medianDiameter': 'Median diameter ratio',
+        'ratio_AV_DF': 'DF ratio',
+        'area': 'Optic disc area',
+        'cre_arteries': 'VX CRAE',
+        'cre_veins': 'VX CRVE',
+        'diam_arteries_median': 'VX median diameter artery',
+        'diam_arteries_std': 'VX diameter std artery',
+        'diam_veins_median': 'VX median diameter vein',
+        'diam_veins_std': 'VX diameter std vein',
+        'tort_arteries': 'VX tortuosity artery',
+        'tort_veins': 'VX tortuosity vein',
+        'bif_arteries': 'VX bifurcations artery',
+        'bif_veins': 'VX bifurcations vein',
+        'ta_arteries': 'VX temporal angle artery',
+        'ta_veins': 'VX temporal angle vein',
+        'vd_arteries': 'VX vascular density artery',
+        'vd_veins': 'VX vascular density vein'
+        }
     clustergrid = sns.clustermap(corr_matrix, cmap='seismic', metric='correlation', figsize=(14, 14))
     clustergrid.figure.suptitle(f'Clustermap of LV-TIF correlations: Fold = {fold}, n = {len(fold_df)}', y=1.03, fontsize=16)
     clustergrid.ax_heatmap.set_xticklabels(clustergrid.ax_heatmap.get_xticklabels(), rotation=45, ha='right')
-    clustergrid.savefig(f'{out_dir}latent_tif_clustermap_fold{fold}.jpg')
+    clustergrid.ax_heatmap.set_yticklabels([ylabels_dict.get(y, y) for y in tifs], rotation=0)
+    clustergrid.savefig(f'{out_dir}latent_tif_clustermap_fold{fold}.jpg', dpi=300)
     print(f'Clustermap for fold {fold} saved to {out_dir}latent_tif_clustermap_fold{fold}.jpg')
 
 
@@ -116,4 +156,14 @@ if __name__ == '__main__':
         tif_df = make_tif_df(latent_df, tif_files_cols)
         for fold in range(len(latent_files)):
             latent_tif_clustermap(latent_df, tif_df, fold, out_dir=f'/NVME/decrypted/scratch/olga/retinal-age/post-pred/plots/{sex_group}/')
+
+    ## NEEDS EDIT: if want to find the latent with highest correlation with each TIF
+    # for f in range(5):
+    #     print(f'Fold {f}')
+    #     for t in tifs:
+    #         print(f'{t}')
+    #         corrs = [compute_pearsonr(tif[tif['fold']==f], df[df['fold']==f], t, str(l)) for l in range(1024)]
+    #         print(f'\tmax correlation with latents: {max(corrs)}')
+    #         print(f'\tmean correlation with latents: {np.mean(corrs)}')
+    #         print(f'\tmedian correlation with latents: {np.median(corrs)}')
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '\n')
