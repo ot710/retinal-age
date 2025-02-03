@@ -123,11 +123,19 @@ def format_data(df):
     df['hypertension_0'] = ((df['sbp_0']>140) | (df['dbp_0']>90) | (df['med_bp_0'])).astype(int)
     df['hypertension_1'] = ((df['sbp_1']>140) | (df['dbp_1']>90) | (df['med_bp_1'])).astype(int)
 
-    # define diabetes as subjects with a non-na age_diabetes_0, glucose>=11.1, HbA1c>=48, or diabetes medication
+    # define diabetes as subjects with a diabetes diagnosis, non-na age_diabetes_0, glucose>=11.1, HbA1c>=48, or diabetes medication
     # see https://doi.org/10.1038/s41467-023-36013-1
-    df['diabetes_0'] = ((df['age_diabetes_0'].notna()) | (df['glucose_0']>=11.1) | (df['hba1c_0']>=48) | (df['med_diab_0'])).astype(int)
-    df['diabetes_1'] = ((df['age_diabetes_1'].notna()) | (df['glucose_1']>=11.1) | (df['hba1c_1']>=48) | (df['med_diab_1'])).astype(int)
+    df['diabetes_0'] = ((df['diabetes_diagnosis_0']==1) | (df['age_diabetes_0'].notna()) | (df['glucose_0']>=11.1) | (df['hba1c_0']>=48) | (df['med_diab_0'])).astype(int)
+    df['diabetes_1'] = ((df['diabetes_diagnosis_1']==1) | (df['age_diabetes_1'].notna()) | (df['glucose_1']>=11.1) | (df['hba1c_1']>=48) | (df['med_diab_1'])).astype(int)
 
+    # binarize eye diseases (1 if not na, 0 if na)
+    for var in ['cataract_0', 'cataract_1', 'md_0', 'md_1', 'glaucoma_0', 'glaucoma_1']:
+        df[var] = df[var].notna().astype(int)
+    
+    # cataract surgery: replace nan by 0 (no eye surgery); 2, 3, 4 by 1; 5 by nan (unsure)
+    cat_surg_dict = {np.nan:0, 2:1, 3:1, 4:1, 5:np.nan}
+    df[['cataract_surgery_0', 'cataract_surgery_1']] = df[['cataract_surgery_0', 'cataract_surgery_1']].replace(cat_surg_dict)
+        
     # define ethnicity as factor based on the first digit (white vs non-white)
     df['ethnicity_w'] = df['ethnicity_0'].astype(str).str.startswith('1').astype(int)
 
@@ -187,20 +195,24 @@ def format_data(df):
 
     # standardize continuous variables and remove outliers (|z|>4)
     con_var = ['cholesterol_0', 'cholesterol_1', 'hdl_0', 'hdl_1', 'ldl_0', 'ldl_1',
-               'testosterone_0', 'testosterone_1', 'glucose_0', 'glucose_1', 'hba1c_0', 'hba1c_1',
-               'triglycerides_0', 'triglycerides_1', 'log_pack_years_0', 'log_pack_years_1', 
-               'sleep_duration_0', 'sleep_duration_1', 'bmi_0', 'bmi_1', 'townsend',
+               'testosterone_0', 'testosterone_1', 'glucose_0', 'glucose_1', 
+               'hba1c_0', 'hba1c_1', 'triglycerides_0', 'triglycerides_1', 
+               'log_pack_years_0', 'log_pack_years_1', 'bmi_0', 'bmi_1', 'townsend',
                'sbp_0', 'sbp_1', 'dbp_0', 'dbp_1', 'whr_0', 'whr_1',
-               'crp_0', 'crp_1', 'nlr_0', 'nlr_1', 'leukocyte_0', 'leukocyte_1', 'igf1_0', 'igf1_1']
+               'sleep_duration_0', 'sleep_duration_1', 'crp_0', 'crp_1', 'nlr_0', 'nlr_1', 
+               'leukocyte_0', 'leukocyte_1', 'igf1_0', 'igf1_1']
     for var in con_var:
         df[f'{var}_z'] = (df[var] - df[var].mean()) / df[var].std()
         df.loc[df[f'{var}_z'].abs() > 4, f'{var}_z'] = np.nan
 
     # drop ununsed columns
     df.drop(columns=[
-        'sbp_0_0', 'sbp_0_1', 'dbp_0_0', 'dbp_0_1', 'sbp_1_0', 'sbp_1_1', 'dbp_1_0', 'dbp_1_1',
-        'waist_0', 'hip_0', 'waist_1', 'hip_1', 'age_diabetes_0', 'age_diabetes_1', 'ethnicity_0', 
-        'pack_years_0', 'pack_years_1', 'neutrophil_0', 'neutrophil_1', 'lymphocyte_0', 'lymphocyte_1',
+        'sbp_0_0', 'sbp_0_1', 'dbp_0_0', 'dbp_0_1', 
+        'sbp_1_0', 'sbp_1_1', 'dbp_1_0', 'dbp_1_1',
+        'waist_0', 'hip_0', 'waist_1', 'hip_1', 'ethnicity_0',
+        'age_diabetes_0', 'age_diabetes_1', 'diabetes_diagnosis_0', 'diabetes_diagnosis_1',  
+        'pack_years_0', 'pack_years_1', 'neutrophil_0', 'neutrophil_1', 
+        'lymphocyte_0', 'lymphocyte_1',
         'ea_0_0', 'ea_0_1', 'ea_0_2', 'ea_0_3', 'ea_0_4', 'ea_0_5',
         'ea_1_0', 'ea_1_1', 'ea_1_2', 'ea_1_3', 'ea_1_4', 'ea_1_5',
         'm_med_0_0', 'm_med_0_1', 'm_med_0_2', 'm_med_1_0', 'm_med_1_1', 'm_med_1_2',
