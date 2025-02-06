@@ -119,11 +119,12 @@ plotRiskHist <- function(title, df, min_x, max_x, bins, idp_name, risk_score_col
     ) +
     scale_fill_manual(
       values = palette,
-      labels = group_names
+      labels = group_names,
+      name = "Risk Group"
       ) +
     ggtitle(title) +
     xlim(min_x, max_x) +
-    xlab(idp_name) +
+    xlab("Age delta (z-score)") +
     theme_minimal() + ggtheme
   
   return(hist_plot_obj)
@@ -153,12 +154,13 @@ plotRiskHist <- function(title, df, min_x, max_x, bins, idp_name, risk_score_col
 #'    pval_method_coord = c(0, .975)
 #'    )
 #' 
-plotKM <- function(title, max_t, min_y, survfit_obj, group_names, palette, pval_coord, pval_method_coord, ggtheme){
+plotKM <- function(df, title, max_t, min_y, fit, group_names, palette, pval_coord, pval_method_coord, ggtheme){
 
   # function documentation: http://rpkgs.datanovia.com/survminer/reference/ggsurvplot.html
   km_plot_obj <- ggsurvplot(
-    title = title,
+    data = df,
     fit = fit,
+    title = title,
     surv.scale = "percent",
     size = 0.5,
     ylim = c(min_y, 1),
@@ -167,7 +169,7 @@ plotKM <- function(title, max_t, min_y, survfit_obj, group_names, palette, pval_
     tables.theme = theme_cleantable(),
     risk.table.height = 0.25,
     ## -- conf int and censor --
-    conf.int = FALSE, 
+    conf.int = TRUE, 
     conf.int.style = "step",
     censor = FALSE,
     censor.size = 1,
@@ -206,7 +208,7 @@ plotKM <- function(title, max_t, min_y, survfit_obj, group_names, palette, pval_
 #' @example uva_res_obj <- coxph(Surv(time_to_event, is.dead) ~ risk_group, data = df)
 #'    print(uva_res_obj$table)
 #'    
-groupUVCox <- function(uva_summary){
+groupUVCox <- function(uva_summary, n_quantiles){
   
   uva_res = data.frame(
     round(uva_summary$conf.int[,-2], 5), 
