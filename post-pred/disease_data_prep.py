@@ -223,10 +223,6 @@ def format_data(df):
     return df
 
 
-def format_surv_outcome_data(df):
-    return df
-
-
 def prep_pheno_file(
         pheno_dir = '/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/',
         sex = 'both',
@@ -292,7 +288,7 @@ def multivariate_impute(df, var_list_type_dict, method, k=5):
 
 def prep_data_file(
         ukb_data_dir = '/NVME/decrypted/UKbiobank_90947',
-        covar_selection_path = '/NVME/decrypted/scratch/olga/data/retinal-age/disease_cov_fields.csv',
+        covar_selection_path = '/NVME/decrypted/scratch/olga/data/retinal-age/disease_assoc_fields.csv',
         out_dir = '/NVME/decrypted/scratch/olga/data/retinal-age/',
         out_cov_name = 'disease_cov',
         do_simple_impute = False,
@@ -363,14 +359,16 @@ def prep_data_file(
                 df.loc[df['inst']==1, col_name+'_z'] = df[col_name+'_1_z']
                 df = df.drop(columns=[col, col_name+'_1_z'])
         df.to_csv(f'{out_dir}disease_assoc_data_{sex}.csv', index=False)
-        print(f"Saved merged dataset to {out_dir}disease_assoc_data_{sex}.csv")
+        print(f'Saved merged dataset to {out_dir}disease_assoc_data_{sex}.csv')
+
+    return clean_df
 
 
-def prep_surv_outcome_file(
+def prep_surv_data_file(
+        disease_df,
         ukb_data_dir = '/NVME/decrypted/UKbiobank_90947',
-        var_selection_path = '/NVME/decrypted/scratch/olga/data/retinal-age/disease_outcome_fields.csv',
-        out_dir = '/NVME/decrypted/scratch/olga/data/retinal-age/',
-        out_name = 'surv_outcomes'
+        outcome_selection_path = '/NVME/decrypted/scratch/olga/data/retinal-age/surv_outcome_fields.csv',
+        out_dir = '/NVME/decrypted/scratch/olga/data/retinal-age/'
         ):
     """
     Prepare and save the survival analysis outcome file.
@@ -378,19 +376,42 @@ def prep_surv_outcome_file(
     print("Preparing outcome file...")
 
     # prepare the UKB data
-    ukb_all = prep_ukb_dataset(ukb_data_dir, var_selection_path)
+    outcomes = prep_ukb_dataset(ukb_data_dir, outcome_selection_path)
 
-    # clean the data
-    clean_df = format_surv_outcome_data(ukb_all)
-
-    # save clean outcome dataset
-    clean_df.to_csv(f'{out_dir}{out_name}.csv', index=False)
-    print(f"Saved disease outcome dataset to {out_dir}{out_name}.csv")
+    # merge with disease and pheno data
+    for sex in ['both', 'female', 'male']:
+        print(f'Merging with {sex} pheno data...')
+        # make pheno df
+        pheno_df = prep_pheno_file(sex=sex, inst2keep='first')
+        # merge it with disease_df
+        df = pd.merge(disease_df, pheno_df, on='eid', how='right')
+        for col in df.columns:
+            if col.endswith('_0'):
+                col_name = col[:-2]
+                df.loc[df['inst']==0, col_name] = df[col]
+                df.loc[df['inst']==1, col_name] = df[col_name+'_1']
+                df = df.drop(columns=[col, col_name+'_1'])
+            elif col.endswith('_0_z'):
+                col_name = col[:-4]
+                df.loc[df['inst']==0, col_name+'_z'] = df[col]
+                df.loc[df['inst']==1, col_name+'_z'] = df[col_name+'_1_z']
+                df = df.drop(columns=[col, col_name+'_1_z'])
+        # merge it with outcomes
+        surv_df = pd.merge(df, outcomes, on='eid', how='left')
+        for col in surv_df.columns:
+            if col.endswith('_0'):
+                col_name = col[:-2]
+                surv_df.loc[surv_df['inst']==0, col_name] = surv_df[col]
+                surv_df.loc[surv_df['inst']==1, col_name] = surv_df[col_name+'_1']
+                surv_df = surv_df.drop(columns=[col, col_name+'_1'])
+        # save survival analysis data
+        surv_df.to_csv(f'{out_dir}surv_data_{sex}.csv', index=False)
+        print(f'Saved survival analysis data to {out_dir}surv_data_{sex}.csv')
 
 
 if __name__ == "__main__":
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-    prep_data_file()
-    prep_surv_outcome_file()
+    disease_df = prep_data_file()
+    prep_surv_data_file(disease_df)
     # prep_pheno_file() # not used (integrated to prep_data_file)
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
