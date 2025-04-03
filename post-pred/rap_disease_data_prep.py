@@ -8,47 +8,33 @@ import os
 import datetime
 import pandas as pd
 import numpy as np
-from pyampute.exploration.mcar_statistical_tests import MCARTest
+# from pyampute.exploration.mcar_statistical_tests import MCARTest
 from sklearn.experimental import enable_iterative_imputer
 from sklearn.impute import SimpleImputer, KNNImputer, IterativeImputer
 from pathlib import Path
-import gwas_phenofiles as gpf
 import warnings
 warnings.filterwarnings('ignore')
     
 
-# def load_ukb_dataset(
-#         dataset_base_path : Path,
-#         dataset_id : int,
-#         var_list : dict,
-#         var_name_mapping : dict = None,
-#         nrows : int = None
-#         ) -> pd.DataFrame:
-#     """
-#     Function to load a (subset of a) UKB dataset.
-
-#     Parameters:
-#         - dataset_base_path (Path): the path to the base UKB folder; this should contain the project ID.
-#         - dataset_id (str): the dataset/pull ID (e.g. 670188)
-#         - var_list (list): subset of the variables (columns of the DataFrame) to load
-#         - var_name_mapping (dict): dictionary storing the name mapping of the variables
-#         - nrows (int): number of rows to load
-#     """
-
-#     dataset_path = os.path.join(dataset_base_path, "dataset_%d"%dataset_id, "ukb%d.csv"%dataset_id)
-
-#     # load the UKB dataset
-#     print("Loading dataset %d from %s"%(dataset_id, dataset_path))
-#     ukb_dataset = pd.read_csv(dataset_path, usecols=["eid"] + var_list, nrows=nrows)
-    
-#     if var_name_mapping is not None:
-#         # rename the columns following the mapping defined in the dictionary
-#         ukb_dataset.rename(columns=var_name_mapping, inplace=True)
-
-#     return ukb_dataset
+def replace_oldeid_neweid(df, map_df):
+    # replace old eid with new eid
+    print('Replacing old eids with new eids')
+    map_df = pd.read_csv(map_df, header=None)
+    map_df = map_df.rename(columns={0: 'oldeid', 1:'neweid'})
+    df = df.merge(map_df, left_on='eid', right_on='oldeid', how='left')
+    missing_eids = df['oldeid'].isnull().sum()
+    if missing_eids > 0:
+        print(f'\tMissing eids in mapping file: {missing_eids}') # because they don't have genetic data
+        print(f'\tFirst 10 missing eids: \n{df.loc[df["oldeid"].isnull(), "eid"].head(10)}')
+    df = df.drop(columns=['oldeid', 'eid'])
+    df = df.rename(columns={'neweid': 'eid'})
+    # drop rows whose eid is not in mapping file
+    df = df.dropna(subset=['eid'])
+    df['eid'] = df['eid'].astype(int)
+    return df
 
 
-def merge_ukb_datasets(ukb_data_dir = '/data', ukb_data_pfx = 'raw_'):
+def merge_ukb_datasets(ukb_data_dir, ukb_data_pfx = 'raw_'):
     # put all ukb datasets starting with ukb_data_pfx in a list
     df_list = []
     for file in os.listdir(ukb_data_dir):
@@ -157,7 +143,7 @@ def format_data(df):
     df.loc[(df['education_0'].str.contains('College or University degree')) | (df['education_1'].str.contains('College or University degree')) | (df['education_2'].str.contains('College or University degree')) | (df['education_2'].str.contains('College or University degree')), 'edu_cat'] = 3
 
     # replace 'Do not know' and 'Prefer not to answer' by nan
-    for col in df.columns: df.loc[df[col] in ['Do not know', 'Prefer not to answer'], col] = np.nan
+    for col in df.columns: df.loc[(df[col]=='Do not know')|(df[col]=='Prefer not to answer'), col] = np.nan
 
     # income as low (1), medium (2), high(3) --> find reference paper
     inc2cat = {'Less than 18,000':1, 
@@ -214,6 +200,7 @@ def format_data(df):
     df['pairs_matching_1'] = df[['pairs_matching_1_1', 'pairs_matching_1_2', 'pairs_matching_1_3']].sum(axis=1)
     # binarize (> median vs <= median) and rename
     df['visual_mem_0'] = (df['pairs_matching_0'] <= df['pairs_matching_0'].median()).astype(int)
+    df['visual_mem_1'] = (df['pairs_matching_1'] <= df['pairs_matching_1'].median()).astype(int)
     # prospective memory: 1 if correct from first try
     df['prospective_mem_0'] = (df['prospective_memory_0'] == 'Correct recall on first attempt').astype(int)
     df['prospective_mem_1'] = (df['prospective_memory_1'] == 'Correct recall on first attempt').astype(int)
@@ -221,7 +208,9 @@ def format_data(df):
     df['reasoning_0'] = df['fluid_intelligence_0']
     df['reasoning_1'] = df['fluid_intelligence_1']
 
-    # age at menopause: average of non-nan values (consider including all 4 instances)
+    # age at menopause: convert to float and average non-nan values (consider including all 4 instances)
+    df['age_menopause_0'] = df['age_menopause_0'].astype(float)
+    df['age_menopause_1'] = df['age_menopause_1'].astype(float)
     df['age_menopause'] = df[['age_menopause_0', 'age_menopause_1']].mean(axis=1, skipna=True)
 
     # metabolic syndrome: 3 or more of the following: large waist, high triglycerides, low HDL, high BP, high glucose (see https://idf.org/media/uploads/2023/05/attachments-30.pdf)
@@ -249,6 +238,8 @@ def format_data(df):
                'sbp_adj_0', 'sbp_adj_1', 'dbp_adj_0', 'dbp_adj_1', 'cholesterol_adj_0', 
                'cholesterol_adj_1', 'hdl_adj_0', 'hdl_adj_1', 'ldl_adj_0', 'ldl_adj_1',
                'triglycerides_adj_0', 'triglycerides_adj_1']
+    # convert continuous variables to float
+    df[con_var] = df[con_var].astype(float)
     for var in con_var:
         df[f'{var}_z'] = (df[var] - df[var].mean()) / df[var].std()
         df.loc[df[f'{var}_z'].abs() > 4, f'{var}_z'] = np.nan
@@ -276,24 +267,23 @@ def format_data(df):
     return df
 
 
-def prep_pheno_file(
-        pheno_dir = '/data/retinal-age-pred/',
-        sex = 'both',
-        pheno_file = 'true_pred_cole.csv',
-        pheno_list = ['delta_cole'],
-        inst2keep = 'first' # default 'zero' (inst 0 only), alt. 'first' (first available inst)
-        ):
+def prep_pheno_file(pheno_dir, 
+                    sex, 
+                    pheno_file = 'true_pred_cole',
+                    pheno_list = ['delta_cole'],
+                    inst2keep = 'first' # default 'zero' (inst 0 only), alt. 'first' (first available inst)
+                    ):
     """
     Prepare the phenotype files for specified sex group and instance.
     """
-    df = pd.read_csv(f'{pheno_dir}{sex}/{pheno_file}', usecols=['eid', 'inst', 'true'] + pheno_list)
+    df = pd.read_csv(f'{pheno_dir}/{pheno_file}_{sex}.csv', usecols=['eid', 'inst', 'true'] + pheno_list)
     if inst2keep == 'zero':
         df = df[df['inst'] == 0]
         df = df.drop(columns=['inst'])
     elif inst2keep == 'first':
         df = df.sort_values(by='inst')
         df = df.drop_duplicates(subset='eid', keep='first')
-    df = gpf.replace_oldeid_neweid(df)
+    df = replace_oldeid_neweid(df, DATA_DIR+'/eid_map_tortuosity_to_vascx.csv')
     df.rename(columns={'true': 'age'}, inplace=True)
     df['age2'] = df['age']**2
     # z-score age, age2 and delta_cole
@@ -339,15 +329,8 @@ def multivariate_impute(df, var_list_type_dict, method, k=5):
     return imp_df
 
 
-def prep_data_file(
-        ukb_data_dir = '/data',
-        out_dir = '/data/',
-        out_cov_name = 'disease_cov',
-        do_simple_impute = False,
-        do_knn_impute = False,
-        do_iter_impute = False,
-        var_list_type_dict = {'income': 'cat'}
-        ):
+def prep_data_file(ukb_data_dir, out_dir, out_cov_name, 
+                   do_simple_impute, do_knn_impute, do_iter_impute, var_list_type_dict):
     """
     Prepare and save the main data file.
     """
@@ -396,7 +379,7 @@ def prep_data_file(
     for sex in ['both', 'female', 'male']:
         print(f'Merging with {sex} pheno data...')
         # make pheno df
-        pheno_df = prep_pheno_file(sex=sex, inst2keep='first')
+        pheno_df = prep_pheno_file(ukb_data_dir, sex=sex, inst2keep='first')
         # merge with clean_df
         df = pd.merge(clean_df, pheno_df, on='eid', how='right')
         for col in df.columns:
@@ -410,18 +393,14 @@ def prep_data_file(
                 df.loc[df['inst']==0, col_name+'_z'] = df[col]
                 df.loc[df['inst']==1, col_name+'_z'] = df[col_name+'_1_z']
                 df = df.drop(columns=[col, col_name+'_1_z'])
+        df.drop(columns=['Unnamed: 0', 'Unnamed: 0_x', 'Unnamed: 0_y'], inplace=True)
         df.to_csv(f'{out_dir}disease_assoc_data_{sex}.csv', index=False)
         print(f'Saved merged dataset to {out_dir}disease_assoc_data_{sex}.csv')
 
     return clean_df
 
 
-def prep_surv_data_file(
-        disease_df,
-        ukb_data_dir = '/data',
-        outcome_selection_path = '/NVME/decrypted/scratch/olga/data/retinal-age/surv_outcome_fields.csv',
-        out_dir = '/NVME/decrypted/scratch/olga/data/retinal-age/'
-        ):
+def prep_surv_data_file(disease_df, ukb_data_dir, outcome_selection_path, out_dir):
     """
     Prepare and save the survival analysis outcome file.
     """
@@ -434,7 +413,7 @@ def prep_surv_data_file(
     for sex in ['both', 'female', 'male']:
         print(f'Merging with {sex} pheno data...')
         # make pheno df
-        pheno_df = prep_pheno_file(sex=sex, inst2keep='first')
+        pheno_df = prep_pheno_file(ukb_data_dir, sex=sex, inst2keep='first')
         # merge it with disease_df
         df = pd.merge(disease_df, pheno_df, on='eid', how='right')
         for col in df.columns:
@@ -463,6 +442,21 @@ def prep_surv_data_file(
 
 if __name__ == "__main__":
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-    disease_df = prep_data_file()
-    # prep_surv_data_file(disease_df)
+    DATA_DIR = '.'
+    os.makedirs(DATA_DIR, exist_ok=True)
+    disease_df = prep_data_file(
+        ukb_data_dir = DATA_DIR,
+        out_dir = DATA_DIR+'/',
+        out_cov_name = 'disease_cov',
+        do_simple_impute = False,
+        do_knn_impute = False,
+        do_iter_impute = False,
+        var_list_type_dict = {'income': 'cat'}
+    )
+    # prep_surv_data_file(
+    #     disease_df,
+    #     ukb_data_dir = DATA_DIR,
+    #     outcome_selection_path = '/NVME/decrypted/scratch/olga/data/retinal-age/surv_outcome_fields.csv',
+    #     out_dir = DATA_DIR+'/'
+    # )
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
