@@ -33,6 +33,31 @@ def replace_oldeid_neweid(df, map_df):
     df['eid'] = df['eid'].astype(int)
     return df
 
+def aggregate_mult_instance_event_dates(
+        data,
+        event_columns,
+        date_image_column,
+        output_column_future,
+        output_column_past_binary
+        ):
+    # Ensure dates are datetime
+    data[event_columns] = data[event_columns].apply(pd.to_datetime, errors='coerce')
+    data[date_image_column] = pd.to_datetime(data[date_image_column], errors='coerce')
+    
+    def process_row(row):
+        ref_date = row[date_image_column]
+        valid_events = [d for d in row[event_columns] if pd.notnull(d)]
+        # Future event date
+        future_events = [d for d in valid_events if d > ref_date]
+        first_future_event = min(future_events) if future_events else pd.NaT
+        # Binary for any past event
+        past_events = [d for d in valid_events if d < ref_date]
+        had_past_event = 1 if past_events else 0
+        return pd.Series([first_future_event, had_past_event])
+    
+    data[[output_column_future, output_column_past_binary]] = data.apply(process_row, axis=1)
+    return data
+
 
 def merge_ukb_datasets(ukb_data_dir, ukb_data_pfx = 'raw_'):
     # put all ukb datasets starting with ukb_data_pfx in a list
@@ -40,6 +65,7 @@ def merge_ukb_datasets(ukb_data_dir, ukb_data_pfx = 'raw_'):
     for file in os.listdir(ukb_data_dir):
         if file.startswith(ukb_data_pfx):
             df_list.append(pd.read_csv(os.path.join(ukb_data_dir, file)))
+    # merge them
     for i in range(len(df_list)-1):
         if i == 0:
             ukb_all = pd.merge(df_list[i], df_list[i+1], on="eid", how="inner")
@@ -123,13 +149,10 @@ def format_data(df):
     df['md_1'] = (df['eye_problems_1'].str.contains('Macular degeneration', na=False)).astype(int)
     df['glaucoma_0'] = (df['eye_problems_0'].str.contains('Glaucoma', na=False)).astype(int)
     df['glaucoma_1'] = (df['eye_problems_1'].str.contains('Glaucoma', na=False)).astype(int)
-    
-    # cataract surgery: replace nan by 0 (no eye surgery); 2, 3, 4 by 1; 5 by nan (unsure)
-    cat_surg_dict = {np.nan:0, 2:1, 3:1, 4:1, 5:np.nan}
-    df[['cataract_surgery_0', 'cataract_surgery_1']] = df[['cataract_surgery_0', 'cataract_surgery_1']].replace(cat_surg_dict)
         
-    # ethnicity as factor based on the first digit (white vs non-white)
-    df['ethnicity_w'] = df['ethnicity_0'].astype(str).str.startswith('1').astype(int)
+    # ethnicity as factor based on the first digit (White or British vs others)
+    df['ethnicity_w'] = 0
+    df.loc[(df['ethnicity_0']=='White')|(df['ethnicity_0']=='British')|(df['ethnicity_1']=='White')|(df['ethnicity_1']=='British'), 'ethnicity_w'] = 1
 
     # education as low (1), medium (2), high (3) following https://doi.org/10.1016/j.eclinm.2020.100658
     # taking the highest education level if multiple (also the highest among instances)
@@ -151,8 +174,22 @@ def format_data(df):
                '31,000 to 51,999':2, 
                '52,000 to 100,000':3, 
                'Greater than 100,000':3}
-    df['income_cat_0'] = df['income_0'].replace(inc2cat)
-    df['income_cat_1'] = df['income_1'].replace(inc2cat)
+    df[['income_cat_0', 'income_cat_1']] = df[['income_0', 'income_1']].replace(inc2cat)
+
+    # cataract surgery: replace nan by 0 (no eye surgery); 2, 3, 4 by 1; 5 by nan (unsure)
+    cat_surg_dict = {np.nan:0,
+                     'No':0,
+                     'Right eye only':1, 
+                     'Left eye only':1, 
+                     'Both eyes':1}
+    df[['cataract_surgery_0', 'cataract_surgery_1']] = df[['cataract_surgery_0', 'cataract_surgery_1']].replace(cat_surg_dict)
+
+    # menopause status
+    meno_status_dict = {'No':0, 
+                        'Yes':1, 
+                        'Not sure - had a hysterectomy':np.nan,
+                        'Not sure - other reason':np.nan}
+    df[['had_menopause_0', 'had_menopause_1']] = df[['had_menopause_0', 'had_menopause_1']].replace(meno_status_dict)
 
     # smoking current vs never and previous vs never
     df['smoking_cur_vs_nev_0'] = np.nan
@@ -213,6 +250,19 @@ def format_data(df):
     df['age_menopause_1'] = df['age_menopause_1'].astype(float)
     df['age_menopause'] = df[['age_menopause_0', 'age_menopause_1']].mean(axis=1, skipna=True)
 
+    # number of children
+    df.loc[df['sex_m']==0, 'n_children_0'] = df['n_children_f_0'].astype(float)
+    df.loc[df['sex_m']==0, 'n_children_1'] = df['n_children_f_1'].astype(float)
+    df.loc[df['sex_m']==1, 'n_children_0'] = df['n_children_m_0'].astype(float)
+    df.loc[df['sex_m']==1, 'n_children_1'] = df['n_children_m_1'].astype(float)
+    # binarize
+    df['had_children_0'] = (df['n_children_0'] > 0).astype(int)
+    df['had_children_1'] = (df['n_children_1'] > 0).astype(int)
+
+    # cancer and menoopause: text to integer
+    df['cancer_doc_0'] = df['cancer_doc_0'].str.contains('Yes', na=False).astype(int)
+    df['cancer_doc_1'] = df['cancer_doc_1'].str.contains('Yes', na=False).astype(int)
+
     # metabolic syndrome: 3 or more of the following: large waist, high triglycerides, low HDL, high BP, high glucose (see https://idf.org/media/uploads/2023/05/attachments-30.pdf)
     df['large_waist_0'] = ((df['sex_m']==0) & (df['waist_0']>=80)) | ((df['sex_m']==1) & (df['waist_0']>=94)).astype(int)
     df['large_waist_1'] = ((df['sex_m']==0) & (df['waist_1']>=80)) | ((df['sex_m']==1) & (df['waist_1']>=94)).astype(int)
@@ -233,11 +283,12 @@ def format_data(df):
                'log_pack_years_0', 'log_pack_years_1', 'bmi_0', 'bmi_1', 'townsend',
                'sbp_0', 'sbp_1', 'dbp_0', 'dbp_1', 'whr_0', 'whr_1',
                'sleep_duration_0', 'sleep_duration_1', 'crp_0', 'crp_1', 'nlr_0', 'nlr_1', 
-               'leukocyte_0', 'leukocyte_1', 'igf1_0', 'igf1_1', 'reasoning_0', 'reasoning_1',
+               'leukocyte_0', 'leukocyte_1', 'igf1_0', 'igf1_1', 
+               'reasoning_0', 'reasoning_1', 'reaction_time_0', 'reaction_time_1',
                'height_0', 'height_1', 'height2_0', 'height2_1', 'age_menopause',
                'sbp_adj_0', 'sbp_adj_1', 'dbp_adj_0', 'dbp_adj_1', 'cholesterol_adj_0', 
                'cholesterol_adj_1', 'hdl_adj_0', 'hdl_adj_1', 'ldl_adj_0', 'ldl_adj_1',
-               'triglycerides_adj_0', 'triglycerides_adj_1']
+               'triglycerides_adj_0', 'triglycerides_adj_1', 'vo2max_0', 'vo2max_1']
     # convert continuous variables to float
     df[con_var] = df[con_var].astype(float)
     for var in con_var:
@@ -248,21 +299,6 @@ def format_data(df):
     df.rename(columns={'telomere_0': 'telomere_0_z', 'telomere_1': 'telomere_1_z'}, inplace=True)
     df.loc[df['telomere_0_z'].abs() > 4, 'telomere_0_z'] = np.nan
     df.loc[df['telomere_1_z'].abs() > 4, 'telomere_1_z'] = np.nan
-
-    # # drop ununsed columns
-    # df.drop(columns=[
-    #     'sbp_0_0', 'sbp_0_1', 'dbp_0_0', 'dbp_0_1', 
-    #     'sbp_1_0', 'sbp_1_1', 'dbp_1_0', 'dbp_1_1',
-    #     'waist_0', 'hip_0', 'waist_1', 'hip_1', 'ethnicity_0',
-    #     'age_diabetes_0', 'age_diabetes_1', 'diabetes_diagnosis_0', 'diabetes_diagnosis_1',  
-    #     'pack_years_0', 'pack_years_1', 'neutrophil_0', 'neutrophil_1', 
-    #     'lymphocyte_0', 'lymphocyte_1',
-    #     'ea_0_0', 'ea_0_1', 'ea_0_2', 'ea_0_3', 'ea_0_4', 'ea_0_5',
-    #     'ea_1_0', 'ea_1_1', 'ea_1_2', 'ea_1_3', 'ea_1_4', 'ea_1_5',
-    #     'm_med_0_0', 'm_med_0_1', 'm_med_0_2', 'm_med_1_0', 'm_med_1_1', 'm_med_1_2',
-    #     'f_med_0_0', 'f_med_0_1', 'f_med_0_2', 'f_med_0_3', 'f_med_1_0', 'f_med_1_1', 
-    #     'f_med_1_2', 'f_med_1_3'
-    #     ] + con_var, inplace=True)
     
     return df
 
@@ -329,8 +365,7 @@ def multivariate_impute(df, var_list_type_dict, method, k=5):
     return imp_df
 
 
-def prep_data_file(ukb_data_dir, out_dir, out_cov_name, 
-                   do_simple_impute, do_knn_impute, do_iter_impute, var_list_type_dict):
+def prep_data_file(ukb_data_dir, out_dir, do_simple_impute, do_knn_impute, do_iter_impute, var_list_type_dict):
     """
     Prepare and save the main data file.
     """
@@ -342,9 +377,9 @@ def prep_data_file(ukb_data_dir, out_dir, out_cov_name,
     # clean the data
     clean_df = format_data(ukb_all)
 
-    # save clean (unimputed) dataset
-    clean_df.to_csv(f'{out_dir}{out_cov_name}.csv', index=False)
-    print(f"Saved preprocessed dataset to {out_dir}{out_cov_name}.csv")
+    # # save clean (unimputed) dataset
+    # clean_df.to_csv(f'{out_dir}{out_cov_name}.csv', index=False)
+    # print(f"Saved preprocessed dataset to {out_dir}{out_cov_name}.csv")
 
     # check for missing data in each column
     print("Checking for missing data...")
@@ -357,24 +392,6 @@ def prep_data_file(ukb_data_dir, out_dir, out_cov_name,
     # pval = mt.little_mcar_test(clean_df)
     # print(f"Little's MCAR test: p = {pval} (p < 0.05 indicates data is not MCAR)")
 
-    if do_simple_impute:
-        print("Performing simple imputation (replace with mean or mode)...")
-        sim_imp_df = simple_impute(clean_df, var_list_type_dict)
-        sim_imp_df.to_csv(f'{out_dir}{out_cov_name}_imputed_simple.csv', index=False)
-        print(f"Saved imputed dataset to {out_dir}{out_cov_name}_imputed_simple.csv")
-
-    if do_knn_impute:
-        print("Performing KNN imputation (replace with mean of k-nearest neighbors)...")
-        knn_imp_df = multivariate_impute(clean_df, var_list_type_dict, method='knn')
-        knn_imp_df.to_csv(f'{out_dir}{out_cov_name}_imputed_knn.csv', index=False)
-        print(f"Saved imputed dataset to {out_dir}{out_cov_name}_imputed_knn.csv")
-        
-    if do_iter_impute:
-        print("Performing iterative imputation (predict value from other columns)...")
-        iter_imp_df = multivariate_impute(clean_df, var_list_type_dict, method='iter')
-        iter_imp_df.to_csv(f'{out_dir}{out_cov_name}_imputed_iter.csv', index=False)
-        print(f"Saved imputed dataset to {out_dir}{out_cov_name}_imputed_iter.csv")
-
     # merge with pheno data for each sex group
     for sex in ['both', 'female', 'male']:
         print(f'Merging with {sex} pheno data...')
@@ -383,7 +400,7 @@ def prep_data_file(ukb_data_dir, out_dir, out_cov_name,
         # merge with clean_df
         df = pd.merge(clean_df, pheno_df, on='eid', how='right')
         for col in df.columns:
-            if col.endswith('_0'):
+            if (col.endswith('_0')) and (col not in ['date_cancer_0', 'date_cancer_1', 'date_death_0', 'date_death_1']):
                 col_name = col[:-2]
                 df.loc[df['inst']==0, col_name] = df[col]
                 df.loc[df['inst']==1, col_name] = df[col_name+'_1']
@@ -397,66 +414,125 @@ def prep_data_file(ukb_data_dir, out_dir, out_cov_name,
         df.to_csv(f'{out_dir}disease_assoc_data_{sex}.csv', index=False)
         print(f'Saved merged dataset to {out_dir}disease_assoc_data_{sex}.csv')
 
-    return clean_df
+        if do_simple_impute:
+            print("Performing simple imputation (replace with mean or mode)...")
+            sim_imp_df = simple_impute(df, var_list_type_dict)
+            sim_imp_df.to_csv(f'{out_dir}disease_assoc_imputed_simple_{sex}.csv', index=False)
+            print(f"Saved imputed dataset to {out_dir}disease_assoc_imputed_simple_{sex}.csv")
+
+        if do_knn_impute:
+            print("Performing KNN imputation (replace with mean of k-nearest neighbors)...")
+            knn_imp_df = multivariate_impute(clean_df, var_list_type_dict, method='knn')
+            knn_imp_df.to_csv(f'{out_dir}disease_assoc_imputed_knn_{sex}.csv', index=False)
+            print(f"Saved imputed dataset to {out_dir}disease_assoc_imputed_knn_{sex}.csv")
+            
+        if do_iter_impute:
+            print("Performing iterative imputation (predict value from other columns)...")
+            iter_imp_df = multivariate_impute(clean_df, var_list_type_dict, method='iter')
+            iter_imp_df.to_csv(f'{out_dir}disease_assoc_imputed_iter_{sex}.csv', index=False)
+            print(f"Saved imputed dataset to {out_dir}disease_assoc_imputed_iter_{sex}.csv")
 
 
-def prep_surv_data_file(disease_df, ukb_data_dir, outcome_selection_path, out_dir):
+def prep_surv_data_file(disease_data_dir, disease_data_fn, surv_data_cat, surv_cols, out_dir):
     """
-    Prepare and save the survival analysis outcome file.
+    Prepare and save the survival analysis outcome file for each sex group.
+    disease_data_fn without the sex group and extension (e.g. 'disease_assoc_imputed_simple')
     """
-    print("Preparing outcome file...")
-
-    # prepare the UKB data
-    outcomes = merge_ukb_datasets(ukb_data_dir)
-
-    # merge with disease and pheno data
     for sex in ['both', 'female', 'male']:
-        print(f'Merging with {sex} pheno data...')
-        # make pheno df
-        pheno_df = prep_pheno_file(ukb_data_dir, sex=sex, inst2keep='first')
-        # merge it with disease_df
-        df = pd.merge(disease_df, pheno_df, on='eid', how='right')
-        for col in df.columns:
-            if col.endswith('_0'):
-                col_name = col[:-2]
-                df.loc[df['inst']==0, col_name] = df[col]
-                df.loc[df['inst']==1, col_name] = df[col_name+'_1']
-                df = df.drop(columns=[col, col_name+'_1'])
-            elif col.endswith('_0_z'):
-                col_name = col[:-4]
-                df.loc[df['inst']==0, col_name+'_z'] = df[col]
-                df.loc[df['inst']==1, col_name+'_z'] = df[col_name+'_1_z']
-                df = df.drop(columns=[col, col_name+'_1_z'])
-        # merge it with outcomes
-        surv_df = pd.merge(df, outcomes, on='eid', how='left')
-        for col in surv_df.columns:
-            if col.endswith('_0'):
-                col_name = col[:-2]
-                surv_df.loc[surv_df['inst']==0, col_name] = surv_df[col]
-                surv_df.loc[surv_df['inst']==1, col_name] = surv_df[col_name+'_1']
-                surv_df = surv_df.drop(columns=[col, col_name+'_1'])
+        print(f'Preparing survival analysis data file for {sex}...')
+        # load disease data
+        df = pd.read_csv(f'{disease_data_dir}{disease_data_fn}_{sex}.csv')
+        # aggregate survival outcomes by category
+        for cat, fields in surv_data_cat.items():
+            aggregate_mult_instance_event_dates(df, fields, 'attendance_date', 
+                                                f'date_{cat}_event', f'had_previous_{cat}_event')
+        # correct coding of previous cvd events
+        cvd_list = ['idh', 'mi', 'nic', 'stroke', 'thrombotic']
+        df['had_previous_cvd_event'] = 0
+        for cat in cvd_list:
+            df.loc[df[f'had_previous_{cat}_event'] == 1, 'had_previous_cvd_event'] = 1
+        # keep only needed variables
+        df = df[surv_cols]
         # save survival analysis data
-        surv_df.to_csv(f'{out_dir}surv_data_{sex}.csv', index=False)
+        df.to_csv(f'{out_dir}surv_data_{sex}.csv', index=False)
         print(f'Saved survival analysis data to {out_dir}surv_data_{sex}.csv')
 
 
 if __name__ == "__main__":
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-    DATA_DIR = '.'
+    DATA_DIR = './'
+    SURV_DATA_CAT = {
+    # IHD - Ischaemic Heart Disease
+    'idh': ['date_angina', 'date_other_acute_ihd', 'date_other_ihd'],
+    # MI - Myocardial Infarction
+    'mi': ['date_acute_mi', 'date_subsequent_mi', 'date_complication_after_mi', 'date_mi'],
+    # NIC - Non-Ischaemic Cardiomyopathy
+    'nic': ['date_cardiomyopathy', 'date_cardiomyopathy_other', 'date_hhd', 'date_hhrd'],
+    # Stroke
+    'stroke': ['date_stroke', 'date_cerebral_infarction', 'date_intracerebral_haemorrhage', 'date_other_stroke'],
+    # Thrombotic
+    'thrombotic': ['date_pe', 'date_art_emb', 'date_other_emb'],
+    # Cardiovascular Disease
+    'cvd': ['date_idh_event', 'date_mi_event', 'date_nic_event', 'date_stroke_event', 'date_thrombotic_event'],
+    # Cancer
+    'cancer': ['date_cancer_0', 'date_cancer_1', 'date_cancer_2', 'date_cancer_3', 'date_cancer_4', 
+               'date_cancer_5', 'date_cancer_6', 'date_cancer_7', 'date_cancer_8', 'date_cancer_9',
+               'date_cancer_10', 'date_cancer_11', 'date_cancer_12', 'date_cancer_13', 
+               'date_cancer_14', 'date_cancer_15', 'date_cancer_16', 'date_cancer_17',
+               'date_cancer_18', 'date_cancer_19', 'date_cancer_20', 'date_cancer_21'],
+    # Chronic Obstructive Pulmonary Disease
+    'copd': ['date_copd'], # PULL 131490 (EMPHYSEMA), 131486 AND 131488 (CHRONIC BRONCHITIS), 131492 (OTHER COPD)
+    # Dementia
+    'dementia': ['date_dementia'], # PULL PROPER DEMENTIA DATA FIELDS 130836, 130838, 130840, 130842
+    # Death
+    'death': ['date_death_0', 'date_death_1']
+    }
+    # columns to keep in the survival analysis data
+    SURV_COLS = ['delta_cole_z', 'sex_m', 'age_z', 'age2_z', 'height_z', 'height2_z', 'ethnicity_w', 
+                 'genetic_pca_p22009_1', 'genetic_pca_p22009_2', 'genetic_pca_p22009_3', 'genetic_pca_p22009_4', 'genetic_pca_p22009_5', 'genetic_pca_p22009_6', 'genetic_pca_p22009_7', 'genetic_pca_p22009_8', 'genetic_pca_p22009_9', 'genetic_pca_p22009_10', 
+                 'townsend_z', 'income_cat', 'edu_cat', 
+                 'sbp_z', 'hdl_z', 'diabetes', 'bmi_z', 'smoking_status', 'cholesterol_z', 'med_bp',
+                 'attendance_date', 'date_death_event', 
+                 'date_dementia_event', 'had_previous_dementia_event',
+                 'date_copd_event', 'had_previous_copd_event',
+                 'date_cancer_event', 'had_previous_cancer_event',
+                 'date_idh_event', 'had_previous_idh_event',
+                 'date_mi_event', 'had_previous_mi_event',
+                 'date_nic_event', 'had_previous_nic_event',
+                 'date_stroke_event', 'had_previous_stroke_event',
+                 'date_thrombotic_event', 'had_previous_thrombotic_event',
+                 'date_cvd_event', 'had_previous_cvd_event'
+                 ]
+    # run
     os.makedirs(DATA_DIR, exist_ok=True)
-    disease_df = prep_data_file(
+    print('Data directory:', DATA_DIR)
+    print('Files in data directory:')
+    for file in os.listdir(DATA_DIR):
+        print(file)
+    # disease association data
+    prep_data_file(
         ukb_data_dir = DATA_DIR,
-        out_dir = DATA_DIR+'/',
-        out_cov_name = 'disease_cov',
-        do_simple_impute = False,
+        out_dir = DATA_DIR,
+        do_simple_impute = True,
         do_knn_impute = False,
         do_iter_impute = False,
-        var_list_type_dict = {'income': 'cat'}
+        var_list_type_dict = {'height_z': 'con', 
+                              'height2_z': 'con', 
+                              'ethnicity_w': 'cat', 
+                              'genetic_pca_p22009_1': 'con', 
+                              'genetic_pca_p22009_2': 'con', 
+                              'genetic_pca_p22009_3': 'con', 
+                              'genetic_pca_p22009_4': 'con', 
+                              'genetic_pca_p22009_5': 'con',
+                              'genetic_pca_p22009_6': 'con',
+                              'genetic_pca_p22009_7': 'con',
+                              'genetic_pca_p22009_8': 'con',
+                              'genetic_pca_p22009_9': 'con',
+                              'genetic_pca_p22009_10': 'con',
+                              'edu_cat': 'cat', 
+                              'income_cat': 'cat',
+                              'townsend_z': 'con'}
     )
-    # prep_surv_data_file(
-    #     disease_df,
-    #     ukb_data_dir = DATA_DIR,
-    #     outcome_selection_path = '/NVME/decrypted/scratch/olga/data/retinal-age/surv_outcome_fields.csv',
-    #     out_dir = DATA_DIR+'/'
-    # )
+    # survival analysis data
+    prep_surv_data_file(DATA_DIR, 'disease_assoc_data', SURV_DATA_CAT, SURV_COLS, DATA_DIR)
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
