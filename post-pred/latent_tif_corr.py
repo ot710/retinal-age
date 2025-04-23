@@ -1,4 +1,9 @@
-# nice nohup python3.8 -u latent_tif_corr.py >> ./out/latent_tif_corr.out &
+'''
+Compute pairwise correlations between latents and TIFs for each fold and plot a clustermap.
+
+Bash command:
+$ nice nohup python3.8 -u latent_tif_corr.py >> ./out/latent_tif_corr.out &
+'''
 
 import pandas as pd
 import numpy as np
@@ -44,6 +49,15 @@ def merge_test_sets_from_models(latent_files, m_sets):
     # merge latents into one df
     return pd.concat(latents)
 
+def format_rad_df(true_pred_files):
+    # concatenate all true_pred files (raw model outputs)
+    rad_df = pd.concat([pd.read_csv(f, index_col=0) for f in true_pred_files])
+    # compute age delta
+    rad_df['rad'] = rad_df['pred'] - rad_df['true']
+    # # remove true and pred columns
+    # rad_df = rad_df.drop(columns=['true', 'pred'])
+    return rad_df
+
 def make_tif_df(latent_df, tif_files_cols):
     """
     Create a dataframe with tifs by merging all tif files with relevant columns.
@@ -58,8 +72,31 @@ def make_tif_df(latent_df, tif_files_cols):
         tif.index = tif.index.map(lambda x: x if x.endswith('.png') else x+'.png') # VascX TIFs index has no extension -> add it
         tif_df = tif_df.merge(tif, left_index=True, right_index=True, how='left')
     return tif_df
-    
-def latent_tif_clustermap(latent_df, tif_df, fold, n_latents=1024, out_dir=None):
+
+def pearson_result_to_string(result, show_p=False, signif_star=True):
+    """
+    Convert Pearson correlation result to a string.
+    If show_p is True, also include p-value.
+    If signif_bold is True, make the correlation value bold if p < 0.05.
+    """
+    if result[1] < 0.05 and signif_star:
+        return f'r = {result[0]:.2f}*, p = {result[1]:.1e}' if show_p else f'r = {result[0]:.2f}*'
+    else:
+        return f'r = {result[0]:.2f}, p = {result[1]:.1e}' if show_p else f'r = {result[0]:.2f}'
+
+def age_tif_corr(age_df, age_col, tif_df):
+    """
+    Compute pairwise correlations: retinal age delta-TIFs and true age-TIFs.
+    age_df contains the raw model output (before averaging eyes and correcting for bias).
+    """
+    tif_list = [col for col in tif_df.columns if col not in ['fold', 'age']]
+    total_df = age_df.merge(tif_df, left_index=True, right_index=True, how='inner')
+    total_df.dropna(inplace=True)
+    # store [r, p] in a dict with tif as key
+    age_tif_r_p = {tif: pearson_result_to_string(pearsonr(total_df[tif], total_df[age_col])) for tif in tif_list}
+    return age_tif_r_p
+
+def latent_tif_clustermap(latent_df, tif_df, age_tif_r_p, rad_tif_r_p, fold, tif_software='VascX', n_latents=1024, out_dir=None):
     """
     Plot a clustermap of the correlation matrix between latents and TIFs for a given fold.
     """
@@ -97,28 +134,37 @@ def latent_tif_clustermap(latent_df, tif_df, fold, n_latents=1024, out_dir=None)
         'VD_orig_artery': 'Vascular density artery',
         'VD_orig_vein': 'Vascular density vein',
         'ratio_AV_medianDiameter': 'Median diameter ratio',
-        'ratio_AV_DF': 'DF ratio',
+        'ratio_AV_DF': 'Tortuosity ratio',
         'area': 'Optic disc area',
-        'cre_arteries': 'VX CRAE',
-        'cre_veins': 'VX CRVE',
-        'diam_arteries_median': 'VX median diameter artery',
-        'diam_arteries_std': 'VX diameter std artery',
-        'diam_veins_median': 'VX median diameter vein',
-        'diam_veins_std': 'VX diameter std vein',
-        'tort_arteries': 'VX tortuosity artery',
-        'tort_veins': 'VX tortuosity vein',
-        'bif_arteries': 'VX bifurcations artery',
-        'bif_veins': 'VX bifurcations vein',
-        'ta_arteries': 'VX temporal angle artery',
-        'ta_veins': 'VX temporal angle vein',
-        'vd_arteries': 'VX vascular density artery',
-        'vd_veins': 'VX vascular density vein'
+        'cre_arteries': 'CRAE',
+        'cre_veins': 'CRVE',
+        'diam_arteries_median': 'Median diameter artery',
+        'diam_arteries_std': 'Diameter std artery',
+        'diam_veins_median': 'Median diameter vein',
+        'diam_veins_std': 'Diameter std vein',
+        'tort_arteries': 'Tortuosity artery',
+        'tort_veins': 'Tortuosity vein',
+        'bif_arteries': 'Bifurcations artery',
+        'bif_veins': 'Bifurcations vein',
+        'ta_arteries': 'Temporal angle artery',
+        'ta_veins': 'Temporal angle vein',
+        'vd_arteries': 'Vascular density artery',
+        'vd_veins': 'Vascular density vein'
         }
-    clustergrid = sns.clustermap(corr_matrix, cmap='seismic', metric='correlation', figsize=(14, 14))
-    clustergrid.figure.suptitle(f'Clustermap of LV-TIF correlations: Fold = {fold}, n = {len(fold_df)}', y=1.03, fontsize=16)
-    clustergrid.ax_heatmap.set_xticklabels(clustergrid.ax_heatmap.get_xticklabels(), rotation=45, ha='right')
-    clustergrid.ax_heatmap.set_yticklabels([ylabels_dict.get(y, y) for y in tifs], rotation=0)
-    clustergrid.savefig(f'{out_dir}latent_tif_clustermap_fold{fold}.jpg', dpi=300)
+    kws = dict(cbar_kws=dict(orientation='horizontal'))
+    g = sns.clustermap(corr_matrix, cmap='seismic', metric='correlation', figsize=(14, 14), 
+                       xticklabels=False, dendrogram_ratio=0.1, **kws)
+    g.figure.suptitle(f'LV-IDP correlations (software = {tif_software}): Fold = {fold}, n = {len(fold_df)}', y=1.03, fontsize=18)
+    yticklabels = g.ax_heatmap.get_yticklabels()
+    # rename yticklabels using the dict and add correlation values 
+    for i, y in enumerate(yticklabels):
+        yticklabels[i] = f'{ylabels_dict[y.get_text()]}\n(age {age_tif_r_p[y.get_text()]}, RAD {rad_tif_r_p[y.get_text()]})'
+    g.ax_heatmap.set_yticklabels(yticklabels, rotation=0, fontsize=14)
+    g.ax_heatmap.set_xlabel('Latent variables', fontsize=14)
+    g.ax_cbar.set_title('Pearson r', fontsize=14)
+    g.ax_cbar.set_position([0.8, 0.95, 0.2, 0.03])
+    os.makedirs(out_dir, exist_ok=True)
+    g.savefig(f'{out_dir}latent_tif_clustermap_fold{fold}.jpg', dpi=300)
     print(f'Clustermap for fold {fold} saved to {out_dir}latent_tif_clustermap_fold{fold}.jpg')
 
 
@@ -141,21 +187,31 @@ if __name__ == '__main__':
         ]
         tif_files_cols = { # expected format 'file_path': [[usecols], index_col, 'sep']
             '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_baseline.csv': [[0,1,2], 0, ','],
-            '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_aria_phenotypes.csv': [[0,1,7,15,21,29,35], 0, ','],
-            '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_bifurcations.csv': [[0,1], 0, ','],
-            '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_diameter_variability.csv': [[0,5,6,7], 0, ','],
-            '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_taa.csv': [[0,1], 0, ','],
-            '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_tva.csv': [[0,1], 0, ','],
-            '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_ratios_CRAE_CRVE.csv': [[0,2,5,8], 0, ','],
-            '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-22_ratios_VD.csv': [[0,1,2,3], 0, ','],
-            '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_ratios_aria_phenotypes.csv': [[0,1,2], 0, ','],
+            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_aria_phenotypes.csv': [[0,1,7,15,21,29,35], 0, ','],
+            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_bifurcations.csv': [[0,1], 0, ','],
+            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_diameter_variability.csv': [[0,5,6,7], 0, ','],
+            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_taa.csv': [[0,1], 0, ','],
+            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_tva.csv': [[0,1], 0, ','],
+            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_ratios_CRAE_CRVE.csv': [[0,2,5,8], 0, ','],
+            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-22_ratios_VD.csv': [[0,1,2,3], 0, ','],
+            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_ratios_aria_phenotypes.csv': [[0,1,2], 0, ','],
             '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/optic_disc/od_all.csv': [[0,3], 0, ','],
             '/HDD/data/vascx/models_versions/v2/extracted_features/2024-09-18_all_vascx_features.csv': [[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14], 0, '\t']
         }
+        true_pred_files = [
+            f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold1/test_true_pred.csv',
+            f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold2/test_true_pred.csv',
+            f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold3/test_true_pred.csv',
+            f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold4/test_true_pred.csv',
+            f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold5/test_true_pred.csv'
+        ]
         latent_df = merge_test_sets_from_models(latent_files, m_sets)
         tif_df = make_tif_df(latent_df, tif_files_cols)
+        age_df = format_rad_df(true_pred_files)
+        age_tif_r_p = age_tif_corr(age_df, 'true', tif_df)
+        rad_tif_r_p = age_tif_corr(age_df, 'rad', tif_df)
         for fold in range(len(latent_files)):
-            latent_tif_clustermap(latent_df, tif_df, fold, out_dir=f'/NVME/decrypted/scratch/olga/retinal-age/post-pred/plots/{sex_group}/')
+            latent_tif_clustermap(latent_df, tif_df, age_tif_r_p, rad_tif_r_p, fold, out_dir=f'/NVME/decrypted/scratch/olga/retinal-age/post-pred/plots/{sex_group}/latent_vascx_tifs_clustermaps/')
 
     ## NEEDS EDIT: if want to find the latent with highest correlation with each TIF
     # for f in range(5):
