@@ -9,6 +9,7 @@ $ nice nohup python3.8 -u gwas_phenofiles.py >> ./out/gwas_phenofiles.out &
 '''
 
 import pandas as pd
+import numpy as np
 import datetime
 
 def replace_oldeid_neweid(df, map_df='/NVME/decrypted/ukbb/eid_map_tortuosity_to_vascx.csv'):
@@ -92,6 +93,20 @@ def make_covarfile(eid_inst_age, cov_list, map_df):
             dfc = pd.read_csv(dfc_path, usecols=['eid', cov])
             dfc = replace_oldeid_neweid(dfc, map_df)
             df = df.merge(dfc, on='eid', how='left')
+        elif cov in ['spherical_power', 'cylindrical_power']:
+            dfc_path = '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/diseases_cov/2022_11_23_covar_fix_diseases_cov.csv'
+            print(f'Adding "{cov}" from {dfc_path}')
+            dfc = pd.read_csv(dfc_path, usecols=['eid', cov+'_00', cov+'_10'])
+            dfc = replace_oldeid_neweid(dfc, map_df)
+            df = df.merge(dfc, on='eid', how='left')
+            df.loc[df['inst']==0, cov] = df[cov+'_00']
+            df.loc[df['inst']==1, cov] = df[cov+'_10']
+            df = df.drop(columns=[cov+'_00', cov+'_10'])
+        elif cov in ['spherical_power2', 'cylindrical_power2']:
+            dfc_path = '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/diseases_cov/2022_11_23_covar_fix_diseases_cov.csv'
+            print(f'Computing "{cov}"')
+            df[cov] = df[cov[:-1]]**2
+            
     print(f'Shape of covariate file: {df.shape}')
     return df
 
@@ -144,6 +159,8 @@ if __name__ == '__main__':
                 'age2_sex',
                 'assessment_centre',
                 'genotype_measurement_batch',
+                'spherical_power', 'cylindrical_power',
+                'spherical_power2', 'cylindrical_power2',
                 'PC1', 'PC2', 'PC3', 'PC4', 'PC5', 'PC6', 'PC7', 'PC8', 'PC9', 'PC10',
                 'PC11', 'PC12', 'PC13', 'PC14', 'PC15', 'PC16', 'PC17', 'PC18', 'PC19', 'PC20'
             ]
@@ -154,6 +171,8 @@ if __name__ == '__main__':
                 'age2',
                 'assessment_centre',
                 'genotype_measurement_batch',
+                'spherical_power', 'cylindrical_power',
+                'spherical_power2', 'cylindrical_power2',
                 'PC1', 'PC2', 'PC3', 'PC4', 'PC5', 'PC6', 'PC7', 'PC8', 'PC9', 'PC10',
                 'PC11', 'PC12', 'PC13', 'PC14', 'PC15', 'PC16', 'PC17', 'PC18', 'PC19', 'PC20'
             ]
