@@ -68,7 +68,9 @@ def make_tif_df(latent_df, tif_files_cols):
     tif_df = tif_df.drop(columns=[col for col in tif_df.columns if col not in ['fold']])
     for tif_file, cols in tif_files_cols.items():
         tif = pd.read_csv(tif_file, usecols=cols[0], index_col=cols[1], sep=cols[2])
-        tif.index.name = None # VascX TIFs index called "IDs" -> remove to match others
+        tif.index.name = None #  when index col has a name, remove it
+        if '/' in tif.index[0]: # if index is a path, remove the path
+            tif.index = [os.path.basename(x) for x in tif.index]
         tif.index = tif.index.map(lambda x: x if x.endswith('.png') else x+'.png') # VascX TIFs index has no extension -> add it
         tif_df = tif_df.merge(tif, left_index=True, right_index=True, how='left')
     return tif_df
@@ -149,12 +151,13 @@ def latent_tif_clustermap(latent_df, tif_df, age_tif_r_p, rad_tif_r_p, fold, tif
         'ta_arteries': 'Temporal angle artery',
         'ta_veins': 'Temporal angle vein',
         'vd_arteries': 'Vascular density artery',
-        'vd_veins': 'Vascular density vein'
+        'vd_veins': 'Vascular density vein',
+        'pigmentation': 'Pigmentation score'
         }
     kws = dict(cbar_kws=dict(orientation='horizontal'))
     g = sns.clustermap(corr_matrix, cmap='seismic', metric='correlation', figsize=(14, 14), 
                        xticklabels=False, dendrogram_ratio=0.1, **kws)
-    g.figure.suptitle(f'LV-IDP correlations (software = {tif_software}): Fold = {fold}, n = {len(fold_df)}', y=1.03, fontsize=18)
+    # g.figure.suptitle(f'LV-IDP correlations (software = {tif_software}): Fold = {fold}, n = {len(fold_df)}', y=1.03, fontsize=18)
     yticklabels = g.ax_heatmap.get_yticklabels()
     # rename yticklabels using the dict and add correlation values 
     for i, y in enumerate(yticklabels):
@@ -162,7 +165,7 @@ def latent_tif_clustermap(latent_df, tif_df, age_tif_r_p, rad_tif_r_p, fold, tif
     g.ax_heatmap.set_yticklabels(yticklabels, rotation=0, fontsize=14)
     g.ax_heatmap.set_xlabel('Latent variables', fontsize=14)
     g.ax_cbar.set_title('Pearson r', fontsize=14)
-    g.ax_cbar.set_position([0.8, 0.95, 0.2, 0.03])
+    g.ax_cbar.set_position([0.89, 0.94, 0.2, 0.03])
     os.makedirs(out_dir, exist_ok=True)
     g.savefig(f'{out_dir}latent_tif_clustermap_fold{fold}.jpg', dpi=300)
     print(f'Clustermap for fold {fold} saved to {out_dir}latent_tif_clustermap_fold{fold}.jpg')
@@ -196,7 +199,8 @@ if __name__ == '__main__':
             # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-22_ratios_VD.csv': [[0,1,2,3], 0, ','],
             # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_ratios_aria_phenotypes.csv': [[0,1,2], 0, ','],
             '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/optic_disc/od_all.csv': [[0,3], 0, ','],
-            '/HDD/data/vascx/models_versions/v2/extracted_features/2024-09-18_all_vascx_features.csv': [[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14], 0, '\t']
+            '/HDD/data/vascx/models_versions/v2/extracted_features/2024-09-18_all_vascx_features.csv': [[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14], 0, '\t'],
+            '/SSD/home/cbg/fundus/retinal_pigmentation_score.csv':[[0,4], 0, ',']
         }
         true_pred_files = [
             f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold1/test_true_pred.csv',
