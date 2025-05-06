@@ -12,7 +12,7 @@ For each sex group, including predictions based on other-sex models:
     - Save stats used for plot
 
 Bash command:
-$ nice nohup python3.7 -u merge_pred.py >> ./out/merge_pred.out &
+nice nohup python3.7 -u merge_pred.py >> ./out/merge_pred.out &
 '''
 
 import os
@@ -32,7 +32,7 @@ def compute_delta(df, true_col='true', pred_col='pred', delta_col='delta'):
 def delta_stats(df, true_col='true', pred_col='pred', delta_col='delta'):
     # Compute MAE, R2, mean and std of delta
     mae = np.abs(df[delta_col]).mean()
-    r2 = pearsonr(df[true_col], df[pred_col])[0]**2
+    r2 = 1 - (np.sum((df[true_col] - df[pred_col])**2) / np.sum((df[true_col] - df[true_col].mean())**2))
     mean = df[delta_col].mean()
     std = df[delta_col].std()
     print(f'MAE = {mae}, R2 = {r2}, delta mean = {mean}, delta std = {std}')
