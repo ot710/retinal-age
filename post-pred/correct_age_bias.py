@@ -6,7 +6,7 @@ Correct for regression-to-the-mean bias in predicted age.
 - Plot delta stats after correction (and save updated stats)
 
 Bash command:
-$ nice nohup python3.7 -u correct_age_bias.py >> ./out/correct_age_bias.out &
+nice nohup python3.7 -u correct_age_bias.py >> ./out/correct_age_bias.out &
 '''
 
 import os
@@ -27,11 +27,11 @@ def plot_true_vs_pred(df, out_dir='plots/', out_name='true_pred_regplot.png', ti
     sns.kdeplot(x=df[true_col], y=df[pred_col], color='black', alpha=0.6)
     plt.plot([df[[true_col, pred_col]].min().min(), df[[true_col, pred_col]].max().max()],
              [df[[true_col, pred_col]].min().min(), df[[true_col, pred_col]].max().max()], color='red')
-    plt.xlabel('True age')
-    plt.ylabel('Predicted age')
+    plt.xlabel('True age (years)')
+    plt.ylabel('Predicted age (years)')
     plt.title(title)
     mae = np.abs(df[true_col] - df[pred_col]).mean()
-    r2 = np.corrcoef(df[true_col], df[pred_col])[0, 1]**2
+    r2 = 1 - (np.sum((df[true_col] - df[pred_col])**2) / np.sum((df[true_col] - df[true_col].mean())**2))
     plt.annotate(f'MAE: {mae:.2f}', (0.05, 0.9), xycoords='axes fraction')
     plt.annotate(f'R2: {r2:.2f}', (0.05, 0.85), xycoords='axes fraction')
     plt.tight_layout()
@@ -90,8 +90,8 @@ if __name__ == '__main__':
             df_corr = reg2mean_bias_corr(df, df, method=method, zhang_corr=False, out_dir=f'results/{sex_group}/', out_name=f'true_pred_{method}.csv', true_col='true', pred_col='pred', delta_col='delta', corr_pred_col=f'pred_{method}', corr_delta_col=f'delta_{method}')
             plot_true_vs_pred(df_corr, out_dir=f'plots/{sex_group}/', out_name=f'true_pred_{method}_regplot.png', title=f'True vs predicted ages after correction ({method} method)', true_col='true', pred_col=f'pred_{method}')
             # Compute stats and append to stats dataframe
-            mae, mean, std = mp.delta_stats(df_corr, delta_col=f'delta_{method}')
-            stats = stats.append({'sex': sex_group, 'predictions': f'corr_{method}', 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
+            mae, r2, mean, std = mp.delta_stats(df_corr, delta_col=f'delta_{method}')
+            stats = stats.append({'sex': sex_group, 'predictions': f'corr_{method}', 'mae': mae, 'r2': r2, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
             print(f'Data and plot saved to results/{sex_group}/ and plots/{sex_group}/')
         # Same for other-sex models
         if sex_group != 'both':
@@ -103,8 +103,8 @@ if __name__ == '__main__':
             for method in ['cole', 'beheshti']:#, 'delange']:
                 osm_df_corr = reg2mean_bias_corr(osm_df, reg_df, method=method, zhang_corr=False, out_dir=f'results/{sex_group}/', out_name=f'osm_true_pred_{method}.csv', true_col='true', pred_col='pred', delta_col='delta', corr_pred_col=f'pred_{method}', corr_delta_col=f'delta_{method}')
                 plot_true_vs_pred(osm_df_corr, out_dir=f'plots/{sex_group}/', out_name=f'osm_true_pred_{method}_regplot.png', title=f'True vs predicted ages after correction ({method} method)', true_col='true', pred_col=f'pred_{method}')
-                mae, mean, std = mp.delta_stats(osm_df_corr, delta_col=f'delta_{method}')
-                stats = stats.append({'sex': sex_group+'_osm', 'predictions': f'corr_{method}', 'mae': mae, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
+                mae, r2, mean, std = mp.delta_stats(osm_df_corr, delta_col=f'delta_{method}')
+                stats = stats.append({'sex': sex_group+'_osm', 'predictions': f'corr_{method}', 'mae': mae, 'r2': r2, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
                 print(f'Data and plot saved to results/{sex_group}/ and plots/{sex_group}/')
     # Save stats
     stats.to_csv('results/pred_stats.csv', index=False)
