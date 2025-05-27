@@ -35,6 +35,7 @@ def copy_files(annot_file_path, source_dir, target_dir, target_set, eye_filter=N
             q3 = ages[int(len(ages) * 0.75)]
             print(f'Oldest quartile lower bound: {q3}')
 
+    c=0
     # Create target directory and copy files
     os.makedirs(target_dir, exist_ok=True)
     with open(annot_file_path, newline='') as csvfile:
@@ -57,19 +58,23 @@ def copy_files(annot_file_path, source_dir, target_dir, target_set, eye_filter=N
                     if float(age.strip()) <= q1:
                         if os.path.isfile(source_file):
                             shutil.copy2(source_file, target_dir)
+                            c+=1
                         else:
                             print(f'File not found: {filename}')
                 elif age_filter == 'oldest_quartile':
                     if float(age.strip()) >= q3:
                         if os.path.isfile(source_file):
                             shutil.copy2(source_file, target_dir)
+                            c+=1
                         else:
                             print(f'File not found: {filename}')
                 else:
                     if os.path.isfile(source_file):
                         shutil.copy2(source_file, target_dir)
+                        c+=1
                     else:
                         print(f'File not found: {filename}')
+    print((f'Number of files: {c}'))
 
 
 if __name__ == "__main__":
@@ -88,7 +93,7 @@ if __name__ == "__main__":
     # Copy files for each checkpoint (both eyes), for cfg.sex_group
     for ckpt, set in checkpoint_fold_dict.items():
         for eye_filter in ['left', 'right']:
-            target_dir = os.path.join(data_dir, cfg.sex_group, f'set{set}, {eye_filter}')
+            target_dir = os.path.join(data_dir, cfg.sex_group, f'set{set}', eye_filter)
             print(f'Copying files for {cfg.sex_group} set{set} {eye_filter} eyes...')
             copy_files(annot_file_path, source_dir, target_dir, set, eye_filter)
             print(f'Copied files from {source_dir} to {target_dir}')
