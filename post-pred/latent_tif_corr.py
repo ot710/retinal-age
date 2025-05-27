@@ -2,7 +2,7 @@
 Compute pairwise correlations between latents and TIFs for each fold and plot a clustermap.
 
 Bash command:
-$ nice nohup python3.8 -u latent_tif_corr.py >> ./out/latent_tif_corr.out &
+nice nohup python3.8 -u latent_tif_corr.py >> ./out/latent_tif_corr.out &
 '''
 
 import pandas as pd
@@ -108,42 +108,47 @@ def latent_tif_clustermap(latent_df, tif_df, age_tif_r_p, rad_tif_r_p, fold, tif
     total_df = total_df.rename(columns={'fold_y': 'fold'})
     total_df.dropna(inplace=True)
     fold_df = total_df[total_df['fold'] == fold]
+    print(f'Fold {fold} has {len(fold_df)} images with latents and TIFs.')
     lvs = [str(i) for i in range(n_latents)]
     tifs = tif_list
     # compute the correlation matrix between latents and tifs
     print(f'Computing correlation matrix for fold {fold}...')
     corr_matrix = fold_df[tifs + lvs].corr().loc[tifs, lvs]
+    # compute the mean absolute correlation for each tif
+    mean_abs_corr = pd.DataFrame(corr_matrix.abs().mean(axis=1), columns=['mean_abs_corr'], index=tifs)
+    # round to 2 decimals
+    mean_abs_corr = mean_abs_corr.applymap(lambda x: f'{x:.2f}' if x > 0.01 else '0.00')
     # clustermap of correlations
     ylabels_dict = {
-        'std_intensity': 'Intensity std',
+        'std_intensity': 'SD intensity',
         'mean_intensity': 'Mean intensity',
-        'medianDiameter_all': 'Median diameter',
-        'tau1_all': 'Tortuosity',
-        'medianDiameter_artery': 'Median diameter artery',
-        'tau1_artery': 'Tortuosity artery',
-        'medianDiameter_vein': 'Median diameter vein',
-        'tau1_vein': 'Tortuosity vein',
-        'bifurcations': 'Bifurcations',
-        'D_std': 'Diameter std',
-        'D_A_std': 'Diameter std artery',
-        'D_V_std': 'Diameter std vein',
-        'mean_angle_taa': 'Temporal angle artery',
-        'mean_angle_tva': 'Temporal angle vein',
-        'eq_CRAE': 'CRAE',
-        'eq_CRVE': 'CRVE',
-        'ratio_CRAE_CRVE': 'CRAE/CRVE',
-        'VD_orig_all': 'Vascular density',
-        'VD_orig_artery': 'Vascular density artery',
-        'VD_orig_vein': 'Vascular density vein',
-        'ratio_AV_medianDiameter': 'Median diameter ratio',
-        'ratio_AV_DF': 'Tortuosity ratio',
+        # 'medianDiameter_all': 'Median diameter',
+        # 'tau1_all': 'Tortuosity',
+        # 'medianDiameter_artery': 'Median diameter artery',
+        # 'tau1_artery': 'Tortuosity artery',
+        # 'medianDiameter_vein': 'Median diameter vein',
+        # 'tau1_vein': 'Tortuosity vein',
+        # 'bifurcations': 'Bifurcations',
+        # 'D_std': 'Diameter SD',
+        # 'D_A_std': 'Diameter SD artery',
+        # 'D_V_std': 'Diameter SD vein',
+        # 'mean_angle_taa': 'Temporal angle artery',
+        # 'mean_angle_tva': 'Temporal angle vein',
+        # 'eq_CRAE': 'CRAE',
+        # 'eq_CRVE': 'CRVE',
+        # 'ratio_CRAE_CRVE': 'CRAE/CRVE',
+        # 'VD_orig_all': 'Vascular density',
+        # 'VD_orig_artery': 'Vascular density artery',
+        # 'VD_orig_vein': 'Vascular density vein',
+        # 'ratio_AV_medianDiameter': 'Median diameter ratio',
+        # 'ratio_AV_DF': 'Tortuosity ratio',
         'area': 'Optic disc area',
         'cre_arteries': 'CRAE',
         'cre_veins': 'CRVE',
         'diam_arteries_median': 'Median diameter artery',
-        'diam_arteries_std': 'Diameter std artery',
+        'diam_arteries_std': 'SD diameter artery',
         'diam_veins_median': 'Median diameter vein',
-        'diam_veins_std': 'Diameter std vein',
+        'diam_veins_std': 'SD diameter vein',
         'tort_arteries': 'Tortuosity artery',
         'tort_veins': 'Tortuosity vein',
         'bif_arteries': 'Bifurcations artery',
@@ -152,16 +157,23 @@ def latent_tif_clustermap(latent_df, tif_df, age_tif_r_p, rad_tif_r_p, fold, tif
         'ta_veins': 'Temporal angle vein',
         'vd_arteries': 'Vascular density artery',
         'vd_veins': 'Vascular density vein',
-        'pigmentation': 'Pigmentation score'
+        'pigmentation': 'Pigmentation score',
+        'red_mean': 'Red channel mean',
+        'red_std': 'Red channel SD',
+        'green_mean': 'Green channel mean',
+        'green_std': 'Green channel SD',
+        'blue_mean': 'Blue channel mean',
+        'blue_std': 'Blue channel SD'
         }
     kws = dict(cbar_kws=dict(orientation='horizontal'))
-    g = sns.clustermap(corr_matrix, cmap='seismic', metric='correlation', figsize=(14, 14), 
+    g = sns.clustermap(corr_matrix, cmap='seismic', metric='correlation', figsize=(14, 16), 
                        xticklabels=False, dendrogram_ratio=0.1, **kws)
     # g.figure.suptitle(f'LV-IDP correlations (software = {tif_software}): Fold = {fold}, n = {len(fold_df)}', y=1.03, fontsize=18)
     yticklabels = g.ax_heatmap.get_yticklabels()
     # rename yticklabels using the dict and add correlation values 
     for i, y in enumerate(yticklabels):
-        yticklabels[i] = f'{ylabels_dict[y.get_text()]}\n(age {age_tif_r_p[y.get_text()]}, RAD {rad_tif_r_p[y.get_text()]})'
+        # yticklabels[i] = f'{ylabels_dict[y.get_text()]}\n(age {age_tif_r_p[y.get_text()]}, RAD {rad_tif_r_p[y.get_text()]})'
+        yticklabels[i] = f'{ylabels_dict[y.get_text()]}\n(mean |r| = {mean_abs_corr["mean_abs_corr"][y.get_text()]}, age {age_tif_r_p[y.get_text()]})'
     g.ax_heatmap.set_yticklabels(yticklabels, rotation=0, fontsize=14)
     g.ax_heatmap.set_xlabel('Latent variables', fontsize=14)
     g.ax_cbar.set_title('Pearson r', fontsize=14)
@@ -189,7 +201,7 @@ if __name__ == '__main__':
             {0: 'train', 1: 'train', 2: 'val', 3: 'test', 4: 'train'}  # model 5
         ]
         tif_files_cols = { # expected format 'file_path': [[usecols], index_col, 'sep']
-            '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_baseline.csv': [[0,1,2], 0, ','],
+            '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_baseline.csv': [[0,1,2], 0, ','], # image intensity
             # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_aria_phenotypes.csv': [[0,1,7,15,21,29,35], 0, ','],
             # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_bifurcations.csv': [[0,1], 0, ','],
             # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_diameter_variability.csv': [[0,5,6,7], 0, ','],
@@ -198,9 +210,10 @@ if __name__ == '__main__':
             # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_ratios_CRAE_CRVE.csv': [[0,2,5,8], 0, ','],
             # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-22_ratios_VD.csv': [[0,1,2,3], 0, ','],
             # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_ratios_aria_phenotypes.csv': [[0,1,2], 0, ','],
-            '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/optic_disc/od_all.csv': [[0,3], 0, ','],
-            '/HDD/data/vascx/models_versions/v2/extracted_features/2024-09-18_all_vascx_features.csv': [[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14], 0, '\t'],
-            '/SSD/home/cbg/fundus/retinal_pigmentation_score.csv':[[0,4], 0, ',']
+            '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/optic_disc/od_all.csv': [[0,3], 0, ','], # optic disc area
+            '/HDD/data/vascx/models_versions/v2/extracted_features/2024-09-18_all_vascx_features.csv': [[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14], 0, '\t'], # VascX features
+            '/SSD/home/cbg/fundus/retinal_pigmentation_score.csv':[[0,4], 0, ','], # retinal pigmentation score
+            '/SSD/home/cbg/fundus/rgb_stats.csv':[[0,1,2,3,4,5,6], 0, ','] # RGB stats
         }
         true_pred_files = [
             f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold1/test_true_pred.csv',
