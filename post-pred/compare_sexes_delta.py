@@ -3,7 +3,7 @@ Compare female to male age deltas before and after age bias correction.
 Repeat the same after regressing out height from age deltas.
 
 Bash command:
-$ nice nohup python3.8 compare_sexes_delta.py >> ./out/compare_sexes_delta.out &
+nice nohup python3.8 compare_sexes_delta.py >> ./out/compare_sexes_delta.out &
 '''
 
 import pandas as pd
