@@ -5,6 +5,7 @@ from-images/retfound/internal_ukb/
 from-images/retfound/internal_ukb1k/
 from-images/cnn/saved_models/
 from-images/cnn/wandb/
+from-images/retfound/LR_latent_compare.ipynb
 __pycache__/
 plots/
 results/
@@ -19,4 +20,3 @@ retfound-env.txt
 .vscode/
 temp*.ipynb
 test*.ipynb
-LR_latent_compare.ipynb
