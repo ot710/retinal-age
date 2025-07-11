@@ -447,7 +447,7 @@ def prep_surv_data_file(disease_data_dir, disease_data_fn, surv_data_cat, surv_c
             aggregate_mult_instance_event_dates(df, fields, 'attendance_date', 
                                                 f'date_{cat}_event', f'had_previous_{cat}_event')
         # correct coding of previous cvd events
-        cvd_list = ['idh', 'mi', 'nic', 'stroke', 'thrombotic']
+        cvd_list = ['ihd', 'mi', 'nic', 'stroke', 'thrombotic']
         df['had_previous_cvd_event'] = 0
         for cat in cvd_list:
             df.loc[df[f'had_previous_{cat}_event'] == 1, 'had_previous_cvd_event'] = 1
@@ -463,7 +463,7 @@ if __name__ == "__main__":
     DATA_DIR = './'
     SURV_DATA_CAT = {
     # IHD - Ischaemic Heart Disease
-    'idh': ['date_angina', 'date_other_acute_ihd', 'date_other_ihd'],
+    'ihd': ['date_angina', 'date_other_acute_ihd', 'date_other_ihd'],
     # MI - Myocardial Infarction
     'mi': ['date_acute_mi', 'date_subsequent_mi', 'date_complication_after_mi', 'date_mi'],
     # NIC - Non-Ischaemic Cardiomyopathy
@@ -473,7 +473,7 @@ if __name__ == "__main__":
     # Thrombotic
     'thrombotic': ['date_pe', 'date_art_emb', 'date_other_emb'],
     # Cardiovascular Disease
-    'cvd': ['date_idh_event', 'date_mi_event', 'date_nic_event', 'date_stroke_event', 'date_thrombotic_event'],
+    'cvd': ['date_ihd_event', 'date_mi_event', 'date_nic_event', 'date_stroke_event', 'date_thrombotic_event'],
     # Cancer
     'cancer': ['date_cancer_0', 'date_cancer_1', 'date_cancer_2', 'date_cancer_3', 'date_cancer_4', 
                'date_cancer_5', 'date_cancer_6', 'date_cancer_7', 'date_cancer_8', 'date_cancer_9',
@@ -481,9 +481,9 @@ if __name__ == "__main__":
                'date_cancer_14', 'date_cancer_15', 'date_cancer_16', 'date_cancer_17',
                'date_cancer_18', 'date_cancer_19', 'date_cancer_20', 'date_cancer_21'],
     # Chronic Obstructive Pulmonary Disease
-    'copd': ['date_copd'], # PULL 131490 (EMPHYSEMA), 131486 AND 131488 (CHRONIC BRONCHITIS), 131492 (OTHER COPD)
+    'copd': ['date_copd', 'date_emphysema', 'date_simple_muco_bronchitis', 'date_unspecified_bronchitis', 'date_other_copd'],
     # Dementia
-    'dementia': ['date_dementia'], # PULL PROPER DEMENTIA DATA FIELDS 130836, 130838, 130840, 130842
+    'dementia': ['date_dementia', 'date_ad', 'date_vd', 'date_other_dementia', 'date_unspecified_dementia'],
     # Death
     'death': ['date_death_0', 'date_death_1']
     }
@@ -496,7 +496,7 @@ if __name__ == "__main__":
                  'date_dementia_event', 'had_previous_dementia_event',
                  'date_copd_event', 'had_previous_copd_event',
                  'date_cancer_event', 'had_previous_cancer_event',
-                 'date_idh_event', 'had_previous_idh_event',
+                 'date_ihd_event', 'had_previous_ihd_event',
                  'date_mi_event', 'had_previous_mi_event',
                  'date_nic_event', 'had_previous_nic_event',
                  'date_stroke_event', 'had_previous_stroke_event',
