@@ -19,3 +19,4 @@ retfound-env.txt
 .vscode/
 temp*.ipynb
 test*.ipynb
+LR_latent_compare.ipynb
