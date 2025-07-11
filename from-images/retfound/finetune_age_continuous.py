@@ -319,28 +319,28 @@ def make_loader(dataset, train):
 # Model
 def make_model(device, eval_only=False, ckpt_dir=None):
     model = models_vit.__dict__['vit_large_patch16'](
-        num_classes = 1,
-        drop_path_rate = cfg.drop_path_rate,
-        global_pool = True, # global average pooling is designed to replace fc layers in classical CNNs
-        )
+        num_classes=1,
+        img_size=224,
+        drop_path_rate=0,
+        global_pool=True, # in torch 1.7 for ViT global_pool=True or 'avg' was ignored, not the case anymore in torch 2.3
+    )
     if eval_only: # load from saved checkpoint
-        checkpoint = torch.load(ckpt_dir, map_location=device)
-        model.load_state_dict(checkpoint['model'])
+        checkpoint = torch.load(ckpt_dir, map_location='cpu')
     else: # load pretrained RETFound checkpoint
         checkpoint = torch.load(cfg.retfound_ckpt, map_location='cpu')
-        checkpoint_model = checkpoint['model']
-        state_dict = model.state_dict()
-        for k in ['head.weight', 'head.bias']:
-            if k in checkpoint_model and checkpoint_model[k].shape != state_dict[k].shape:
-                print(f"Removing key {k} from pretrained checkpoint")
-                del checkpoint_model[k]
-        interpolate_pos_embed(model, checkpoint_model)
-        msg = model.load_state_dict(checkpoint_model, strict=False)
-        print(msg)
-        # If global_pool True, which is the default here
-        assert set(msg.missing_keys) == {'head.weight', 'head.bias', 'fc_norm.weight', 'fc_norm.bias'}
-        # Manually initialize fc layer
-        trunc_normal_(model.head.weight, std=2e-5)
+    checkpoint_model = checkpoint['model']
+    state_dict = model.state_dict()
+    for k in ['head.weight', 'head.bias']:
+        if k in checkpoint_model and checkpoint_model[k].shape != state_dict[k].shape:
+            print(f"Removing key {k} from pretrained checkpoint")
+            del checkpoint_model[k]
+    interpolate_pos_embed(model, checkpoint_model)
+    msg = model.load_state_dict(checkpoint_model, strict=False)
+    print(msg)
+    # If global_pool True, which is the default here
+    assert set(msg.missing_keys) == {'head.weight', 'head.bias', 'fc_norm.weight', 'fc_norm.bias'}
+    # Manually initialize fc layer
+    trunc_normal_(model.head.weight, std=2e-5)
     model.to(device)
     return model
 
@@ -556,6 +556,10 @@ if __name__ == '__main__':
 
             # Train, test and save model
             train_model(model, train_loader, val_loader, optimizer, criterion, device, i)
+            # Reload model from saved (best) checkpoint
+            ckpt_dir = f'{cfg.out_dir}/fold{i+1}/checkpoint-best.pth'
+            print(f'Loading best model from {ckpt_dir}')
+            model = make_model(device, eval_only=True, ckpt_dir=ckpt_dir)
             test_model(model, test_loader, criterion, device, i)
 
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
