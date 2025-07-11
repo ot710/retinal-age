@@ -5,7 +5,7 @@ Output files have the new eids under columns 'FID' and 'IID' (no header for iids
 The 3 files have matched cohorts, without any missing data.
 
 Bash command:
-$ nice nohup python3.8 -u gwas_phenofiles.py >> ./out/gwas_phenofiles.out &
+nice nohup python3.8 -u gwas_phenofiles.py >> ./out/gwas_phenofiles.out &
 '''
 
 import pandas as pd
@@ -70,6 +70,17 @@ def make_covarfile(eid_inst_age, cov_list, map_df):
         elif cov == 'age2_sex':
             print(f'Computing "{cov}"')
             df['age2_sex'] = df['age2']*df['sex']
+        elif cov == 'height':
+            dfc_path = '/NVME/decrypted/UKbiobank_90947/dataset_670188/ukb670188.csv'
+            print(f'Adding "{cov}" from {dfc_path}')
+            dfc = pd.read_csv(dfc_path, usecols=['eid', '50-0.0', '50-1.0'])
+            df = df.merge(dfc, on='eid', how='left')
+            df.loc[df['inst']==0, 'height'] = df['50-0.0']
+            df.loc[df['inst']==1, 'height'] = df['50-1.0']
+            df = df.drop(columns=['50-0.0', '50-1.0'])
+        elif cov == 'height2':
+            print(f'Computing "{cov}"')
+            df['height2'] = df['height']**2
         elif cov == 'assessment_centre':
             dfc_path = '/NVME/decrypted/UKbiobank_90947/dataset_674618/ukb674618.csv'
             print(f'Adding "{cov}" from {dfc_path}')
@@ -157,6 +168,8 @@ if __name__ == '__main__':
                 'age2',
                 'age_sex',
                 'age2_sex',
+                'height',
+                'height2',
                 'assessment_centre',
                 'genotype_measurement_batch',
                 'spherical_power', 'cylindrical_power',
@@ -169,6 +182,8 @@ if __name__ == '__main__':
                 'inst',
                 'age',
                 'age2',
+                'height',
+                'height2',
                 'assessment_centre',
                 'genotype_measurement_batch',
                 'spherical_power', 'cylindrical_power',
