@@ -120,8 +120,8 @@ def latent_tif_clustermap(latent_df, tif_df, age_tif_r_p, rad_tif_r_p, fold, tif
     mean_abs_corr = mean_abs_corr.applymap(lambda x: f'{x:.2f}' if x > 0.01 else '0.00')
     # clustermap of correlations
     ylabels_dict = {
-        'std_intensity': 'SD intensity',
-        'mean_intensity': 'Mean intensity',
+        'intensity_std': 'Intensity SD',
+        'intensity_mean': 'Mean intensity',
         # 'medianDiameter_all': 'Median diameter',
         # 'tau1_all': 'Tortuosity',
         # 'medianDiameter_artery': 'Median diameter artery',
@@ -146,9 +146,9 @@ def latent_tif_clustermap(latent_df, tif_df, age_tif_r_p, rad_tif_r_p, fold, tif
         'cre_arteries': 'CRAE',
         'cre_veins': 'CRVE',
         'diam_arteries_median': 'Median diameter artery',
-        'diam_arteries_std': 'SD diameter artery',
-        'diam_veins_median': 'Median diameter vein',
-        'diam_veins_std': 'SD diameter vein',
+        'diam_arteries_std': 'Diameter SD artery',
+        'diam_veins_median':  'Median diameter vein',
+        'diam_veins_std': 'Diameter SD vein',
         'tort_arteries': 'Tortuosity artery',
         'tort_veins': 'Tortuosity vein',
         'bif_arteries': 'Bifurcations artery',
@@ -201,7 +201,7 @@ if __name__ == '__main__':
             {0: 'train', 1: 'train', 2: 'val', 3: 'test', 4: 'train'}  # model 5
         ]
         tif_files_cols = { # expected format 'file_path': [[usecols], index_col, 'sep']
-            '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_baseline.csv': [[0,1,2], 0, ','], # image intensity
+            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_baseline.csv': [[0,1,2], 0, ','], # image intensity (old)
             # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_aria_phenotypes.csv': [[0,1,7,15,21,29,35], 0, ','],
             # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_bifurcations.csv': [[0,1], 0, ','],
             # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_diameter_variability.csv': [[0,5,6,7], 0, ','],
@@ -213,7 +213,7 @@ if __name__ == '__main__':
             '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/optic_disc/od_all.csv': [[0,3], 0, ','], # optic disc area
             '/HDD/data/vascx/models_versions/v2/extracted_features/2024-09-18_all_vascx_features.csv': [[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14], 0, '\t'], # VascX features
             '/SSD/home/cbg/fundus/retinal_pigmentation_score.csv':[[0,4], 0, ','], # retinal pigmentation score
-            '/SSD/home/cbg/fundus/rgb_stats.csv':[[0,1,2,3,4,5,6], 0, ','] # RGB stats
+            '/SSD/home/cbg/fundus/rgb_stats.csv':[[0,1,2,3,4,5,6,7,8], 0, ','] # RGB stats + intensity
         }
         true_pred_files = [
             f'/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound/finetune_ukb/age_50ep/{sex_group}/fold1/test_true_pred.csv',
