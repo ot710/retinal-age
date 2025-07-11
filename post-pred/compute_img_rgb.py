@@ -11,7 +11,7 @@ import pandas as pd
 import numpy as np
 
 def compute_rgb_stats(img_dir, out_path):
-    df = pd.DataFrame(columns=['filename', 'red_mean', 'red_std', 'green_mean', 'green_std', 'blue_mean', 'blue_std'])
+    df = pd.DataFrame(columns=['filename', 'red_mean', 'red_std', 'green_mean', 'green_std', 'blue_mean', 'blue_std', 'intensity_mean', 'intensity_std'])
     for filename in os.listdir(img_dir):
         if filename.lower().endswith(('.png', '.jpg', '.jpeg')):
             img_path = os.path.join(img_dir, filename)
@@ -22,7 +22,8 @@ def compute_rgb_stats(img_dir, out_path):
                     filename,
                     img[:, :, 0].mean(), img[:, :, 0].std(),
                     img[:, :, 1].mean(), img[:, :, 1].std(),
-                    img[:, :, 2].mean(), img[:, :, 2].std()
+                    img[:, :, 2].mean(), img[:, :, 2].std(),
+                    np.mean(img), np.std(img)
                 ]
             else:
                 print(f'Warning: Could not read image {filename}. Skipping.')
@@ -31,6 +32,7 @@ def compute_rgb_stats(img_dir, out_path):
     print(f'Mean of all red channels: {df["red_mean"].mean()}')
     print(f'Mean of all green channels: {df["green_mean"].mean()}')
     print(f'Mean of all blue channels: {df["blue_mean"].mean()}')
+    print(f'Mean of all intensities: {df["intensity_mean"].mean()}')
     df.to_csv(out_path, index=False)
     print(f'RGB statistics saved to {out_path}')
 
