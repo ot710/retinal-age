@@ -138,6 +138,9 @@ if __name__ == '__main__':
         compare_folds(fold_dirs, sex_group)
         # Concatenate folds
         df = concat_folds(fold_dirs)
+        # Save concatenated data
+        os.makedirs(f'results/{sex_group}/', exist_ok=True)
+        df.to_csv(f'results/{sex_group}/true_pred_all_folds.csv', index=False)
         # Compute stats and append to stats dataframe
         mae, r2, mean, std = delta_stats(df)
         stats = stats.append({'sex': sex_group, 'predictions': 'original', 'mae': mae, 'r2': r2, 'mean_delta': mean, 'std_delta': std}, ignore_index=True)
