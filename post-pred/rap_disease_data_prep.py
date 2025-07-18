@@ -176,13 +176,18 @@ def format_data(df):
                'Greater than 100,000':3}
     df[['income_cat_0', 'income_cat_1']] = df[['income_0', 'income_1']].replace(inc2cat)
 
-    # cataract surgery: replace nan by 0 (no eye surgery); 2, 3, 4 by 1; 5 by nan (unsure)
+    # cataract surgery: replace nan or not know by 0 (no eye surgery)
     cat_surg_dict = {np.nan:0,
                      'No':0,
                      'Right eye only':1, 
                      'Left eye only':1, 
-                     'Both eyes':1}
+                     'Both eyes':1,
+                     'Do not know':0}
     df[['cataract_surgery_0', 'cataract_surgery_1']] = df[['cataract_surgery_0', 'cataract_surgery_1']].replace(cat_surg_dict)
+    # exclude those who never had cataract nor cataract surgery from this variable
+    # (only intrested in comparing those who had cataract surgery vs those who had cataract but no surgery)
+    df.loc[(df['cataract_0']==0) & (df['cataract_surgery_0']==0), 'cataract_surgery_0'] = np.nan
+    df.loc[(df['cataract_0']==0) & (df['cataract_1']==0) & (df['cataract_surgery_1']==0), 'cataract_surgery_1'] = np.nan
 
     # menopause status
     meno_status_dict = {'No':0, 
