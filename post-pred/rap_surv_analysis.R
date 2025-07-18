@@ -1,5 +1,8 @@
 # Adapted from a script by Dennis Bontempi, this script runs survival analysis on the UKB RAP.
-# Outputs: Kaplan-Meier curves, Cox proportional hazards models, and histograms of the risk score.
+# Outputs: 
+# - Kaplan-Meier curves
+# - Cox proportional hazards models
+# - Histograms of the risk score
 
 suppressMessages(library(survival))
 suppressMessages(library(survminer))
@@ -32,7 +35,7 @@ SELECTED_IDP = "delta_cole_z"
 OUTCOMES = c(
   "date_death_event",
   "date_dementia_event",
-  "date_idh_event",
+  "date_ihd_event",
   "date_mi_event",
   "date_nic_event",
   "date_stroke_event",
@@ -48,35 +51,30 @@ cap_days = 365.25*CAP_YEARS
 
 LAST_REFRESH = ymd("2025-01-01")
 
-N_QUANTILES = 2
+N_QUANTILES = 4
 
 # ------ Data Loading ------
 
-df_b <- read.csv(file = file.path(wd, "data", "surv_data_both.csv"), stringsAsFactors = FALSE)
-df_f <- read.csv(file = file.path(wd, "data", "surv_data_female.csv"), stringsAsFactors = FALSE)
-df_m <- read.csv(file = file.path(wd, "data", "surv_data_male.csv"), stringsAsFactors = FALSE)
+df_b <- read.csv(file = file.path(wd, "data_updated", "surv_data_both.csv"), stringsAsFactors = FALSE)
+df_f <- read.csv(file = file.path(wd, "data_updated", "surv_data_female.csv"), stringsAsFactors = FALSE)
+df_m <- read.csv(file = file.path(wd, "data_updated", "surv_data_male.csv"), stringsAsFactors = FALSE)
 
-# Framingham covariates + SES
-# cox_covars_b <- "sex_m + age_z + age2_z + height_z + height2_z + ethnicity_w + genetic_pca_p22009_1 + genetic_pca_p22009_2 + genetic_pca_p22009_3 + genetic_pca_p22009_4 + genetic_pca_p22009_5 + genetic_pca_p22009_6 + genetic_pca_p22009_7 + genetic_pca_p22009_8 + genetic_pca_p22009_9 + genetic_pca_p22009_10 + townsend_z + income_cat + edu_cat + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
-# cox_covars_f <- "age_z + age2_z + height_z + height2_z + ethnicity_w + genetic_pca_p22009_1 + genetic_pca_p22009_2 + genetic_pca_p22009_3 + genetic_pca_p22009_4 + genetic_pca_p22009_5 + genetic_pca_p22009_6 + genetic_pca_p22009_7 + genetic_pca_p22009_8 + genetic_pca_p22009_9 + genetic_pca_p22009_10 + townsend_z + income_cat + edu_cat + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
-# cox_covars_m <- "age_z + age2_z + height_z + height2_z + ethnicity_w + genetic_pca_p22009_1 + genetic_pca_p22009_2 + genetic_pca_p22009_3 + genetic_pca_p22009_4 + genetic_pca_p22009_5 + genetic_pca_p22009_6 + genetic_pca_p22009_7 + genetic_pca_p22009_8 + genetic_pca_p22009_9 + genetic_pca_p22009_10 + townsend_z + income_cat + edu_cat + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
+# Framingham covariates + SES (avoiding multicollinearity between covariates)
+cox_covars_b <- "sex_m + age_z + height_z + ethnicity_w  + townsend_z + income_cat + edu_cat + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
+cox_covars_f <- "age_z + height_z + ethnicity_w + townsend_z + income_cat + edu_cat + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
+cox_covars_m <- "age_z + height_z + ethnicity_w + townsend_z + income_cat + edu_cat + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
+OUT_NAME = "surv_full_cov_results"
 
-# Reduce number and collinearity of covariates
-# cox_covars_b <- "sex_m + age_z + height_z + ethnicity_w  + townsend_z + income_cat + edu_cat + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
-# cox_covars_f <- "age_z + height_z + ethnicity_w + townsend_z + income_cat + edu_cat + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
-# cox_covars_m <- "age_z + height_z + ethnicity_w + townsend_z + income_cat + edu_cat + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
-# OUT_NAME = "surv_full_cov_results"
-
-# Same as Dennis
+# # Same as Dennis
 # cox_covars_b <- "sex_m + age_z + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
 # cox_covars_f <- "age_z + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
 # cox_covars_m <- "age_z + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
 
-# Minimal set of covariates (age and sex)
-cox_covars_b <- "sex_m + age_z"
-cox_covars_f <- "age_z"
-cox_covars_m <- "age_z"
-OUT_NAME = "surv_mini_cov_results"
+# # Minimal set of covariates (age and sex)
+# cox_covars_b <- "sex_m + age_z"
+# cox_covars_f <- "age_z"
+# cox_covars_m <- "age_z"
+# OUT_NAME = "surv_mini_cov_results"
 
 print("Analysis with covariates:")
 print(paste("Both sexes:", cox_covars_b))
@@ -272,7 +270,7 @@ run_surv_analysis <- function(data, outcome_col, n_quantiles = 2, sex = NULL) {
   } else if (sex == 'male'){
     cox_covars <- cox_covars_m
   }
-  if (disease_name %in% c("idh", "mi", "nic", "stroke", "thrombotic", "cvd", "cancer")) {
+  if (disease_name %in% c("ihd", "mi", "nic", "stroke", "thrombotic", "cvd", "cancer")) {
     cox_covars <- paste(cox_covars, "+ previous_event")
   }
   mva <- coxph(
@@ -284,19 +282,27 @@ run_surv_analysis <- function(data, outcome_col, n_quantiles = 2, sex = NULL) {
   mva_p = mva_summary$coefficients[1, "Pr(>|z|)"]
   mva_ci_lo = mva_res_obj$raw$lower95
   mva_ci_hi = mva_res_obj$raw$upper95
+  mva_b <- mva_summary$coefficients[1, "coef"]
+  mva_se <- mva_summary$coefficients[1, "se(coef)"]
   
   cat(sprintf("\n\nMVA - sex %s (n = %s; %d events for %s)\n", sex, mva$n, mva$nevent, outcome_col)) 
   print(mva_res_obj$table)
 
   return(list(
+    uva_n = uva$n,
+    uva_nevent = uva$nevent,
     uva_hr = uva_hr,
     uva_p = uva_p,
     uva_ci_lo = uva_ci_lo,
     uva_ci_hi = uva_ci_hi,
+    mva_n = mva$n,
+    mva_nevent = mva$nevent,
     mva_hr = mva_hr,
     mva_p = mva_p,
     mva_ci_lo = mva_ci_lo,
-    mva_ci_hi = mva_ci_hi
+    mva_ci_hi = mva_ci_hi,
+    mva_b = mva_b,
+    mva_se = mva_se
   ))
 }
 
@@ -304,14 +310,20 @@ run_surv_analysis <- function(data, outcome_col, n_quantiles = 2, sex = NULL) {
 multi_outcome_loop <- function(df, sex, out_name) {
   # initialize results dataframes
   results <- data.frame(
+    uva_n = rep(NA, length(OUTCOMES)),
+    uva_nevent = rep(NA, length(OUTCOMES)),
     uva_hr = rep(NA, length(OUTCOMES)),
     uva_p = rep(NA, length(OUTCOMES)),
     uva_ci_lo = rep(NA, length(OUTCOMES)),
     uva_ci_hi = rep(NA, length(OUTCOMES)),
+    mva_n = rep(NA, length(OUTCOMES)),
+    mva_nevent = rep(NA, length(OUTCOMES)),
     mva_hr = rep(NA, length(OUTCOMES)),
     mva_p = rep(NA, length(OUTCOMES)),
     mva_ci_lo = rep(NA, length(OUTCOMES)),
     mva_ci_hi = rep(NA, length(OUTCOMES)),
+    mva_b = rep(NA, length(OUTCOMES)),
+    mva_se = rep(NA, length(OUTCOMES)),
     row.names = OUTCOMES
   )
   # loop over outcomes and populate results
@@ -338,4 +350,3 @@ for (sex in c("both", "female", "male")) {
   multi_outcome_loop(df, sex, OUT_NAME)
 }
 print("END OF SCRIPT")
-

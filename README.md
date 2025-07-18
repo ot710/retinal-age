@@ -17,6 +17,7 @@ In `post-pred/`:
 ### 4. GWAS of RAG
 In `post-pred/`:  
 - `gwas_phenofiles.py` prepares the phenofile and covariate file for Regenie
+- `compare_sexes_effects.py` compares female to male RAG heritability with a z-test
 
 TO DO: link to GWAS, GREML, and PascalX analysis code  
 
