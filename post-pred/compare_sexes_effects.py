@@ -53,7 +53,7 @@ if __name__ == '__main__':
     z, p = z_test(mae_f, mae_m, se_f, se_m, tail='two')
     print(f'RS subject-level MAE: {mae_f:.2f} (SE: {se_f:.2f}) vs {mae_m:.2f} (SE: {se_m:.2f})')
     print(f'z: {z:.3f}, p: {p:.3e}')
-    # Compare RAD heritabilities
+    # Compare RAG heritabilities
     h2_f = 0.277600
     h2_m = 0.247481
     se_f = 0.018616
