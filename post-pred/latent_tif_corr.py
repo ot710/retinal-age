@@ -1,5 +1,6 @@
 '''
-Compute pairwise correlations between latents and TIFs for each fold and plot a clustermap.
+Compute pairwise correlations between latents and tangible image features (TIFs) for each fold and plot a clustermap.
+To the right of the clustermap, show mean absolute correlation of each TIF with all latents and correlation of each TIF with true age.
 
 Bash command:
 nice nohup python3.8 -u latent_tif_corr.py >> ./out/latent_tif_corr.out &
@@ -10,29 +11,13 @@ import numpy as np
 import os
 import sys
 import matplotlib.pyplot as plt
+from matplotlib import colors
 import seaborn as sns
 from scipy.stats import pearsonr
 sys.path.append('/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound')
 import latent_compare as lc
 import datetime
 
-
-# def compute_pearsonr(df1, df2, var1, var2):
-#     """
-#     Compute Pearson correlation between two variables in two dataframes, excluding NaNs.
-#     df1 and df2 can be the same df or different dfs as long as they have the same rows.
-#     var1 and var2 can be the same or different.
-#     """
-#     # drop rows with NaN in vars in either df
-#     df1 = df1.dropna(subset=[var1])
-#     df2 = df2.dropna(subset=[var2])
-#     # get common subjects
-#     common = df1.index.intersection(df2.index)
-#     df1 = df1.loc[common]
-#     df2 = df2.loc[common]
-#     # compute Pearson correlation
-#     corr, pval = pearsonr(df1[var1], df2[var2])
-#     return corr, pval
 
 def merge_test_sets_from_models(latent_files, m_sets):
     """
@@ -54,8 +39,6 @@ def format_rad_df(true_pred_files):
     rad_df = pd.concat([pd.read_csv(f, index_col=0) for f in true_pred_files])
     # compute age delta
     rad_df['rad'] = rad_df['pred'] - rad_df['true']
-    # # remove true and pred columns
-    # rad_df = rad_df.drop(columns=['true', 'pred'])
     return rad_df
 
 def make_tif_df(latent_df, tif_files_cols):
@@ -94,11 +77,14 @@ def age_tif_corr(age_df, age_col, tif_df):
     tif_list = [col for col in tif_df.columns if col not in ['fold', 'age']]
     total_df = age_df.merge(tif_df, left_index=True, right_index=True, how='inner')
     total_df.dropna(inplace=True)
-    # store [r, p] in a dict with tif as key
-    age_tif_r_p = {tif: pearson_result_to_string(pearsonr(total_df[tif], total_df[age_col])) for tif in tif_list}
-    return age_tif_r_p
+    age_tif_r_df = pd.DataFrame(index=tif_list, columns=['r', 'r_annot'])
+    for tif in tif_list:
+        r, p = pearsonr(total_df[tif], total_df[age_col])
+        age_tif_r_df.loc[tif, 'r'] = r
+        age_tif_r_df.loc[tif, 'r_annot'] = f'{r:.2f}' if p >= 0.05 else f'{r:.2f}*'
+    return age_tif_r_df
 
-def latent_tif_clustermap(latent_df, tif_df, age_tif_r_p, rad_tif_r_p, fold, tif_software='VascX', n_latents=1024, out_dir=None):
+def latent_tif_clustermap(latent_df, tif_df, age_tif_r_df, fold, tif_software='VascX', n_latents=1024, out_dir=None):
     """
     Plot a clustermap of the correlation matrix between latents and TIFs for a given fold.
     """
@@ -114,34 +100,17 @@ def latent_tif_clustermap(latent_df, tif_df, age_tif_r_p, rad_tif_r_p, fold, tif
     # compute the correlation matrix between latents and tifs
     print(f'Computing correlation matrix for fold {fold}...')
     corr_matrix = fold_df[tifs + lvs].corr().loc[tifs, lvs]
+    print('Done')
     # compute the mean absolute correlation for each tif
-    mean_abs_corr = pd.DataFrame(corr_matrix.abs().mean(axis=1), columns=['mean_abs_corr'], index=tifs)
-    # round to 2 decimals
-    mean_abs_corr = mean_abs_corr.applymap(lambda x: f'{x:.2f}' if x > 0.01 else '0.00')
-    # clustermap of correlations
+    mean_abs_corr = pd.DataFrame(corr_matrix.abs().mean(axis=1), columns=['mean_r'], index=tifs)
+    # make annotation column
+    mean_abs_corr['mean_r_annot'] = mean_abs_corr['mean_r'].apply(lambda x: f'{x:.2f}' if x > 0.01 else '0.00')
+    # merge mean_abs_corr and age_tif_r_df
+    heatmap_df = mean_abs_corr.merge(age_tif_r_df, left_index=True, right_index=True, how='left')
+    # y labels for clustermap
     ylabels_dict = {
         'intensity_std': 'Intensity SD',
         'intensity_mean': 'Mean intensity',
-        # 'medianDiameter_all': 'Median diameter',
-        # 'tau1_all': 'Tortuosity',
-        # 'medianDiameter_artery': 'Median diameter artery',
-        # 'tau1_artery': 'Tortuosity artery',
-        # 'medianDiameter_vein': 'Median diameter vein',
-        # 'tau1_vein': 'Tortuosity vein',
-        # 'bifurcations': 'Bifurcations',
-        # 'D_std': 'Diameter SD',
-        # 'D_A_std': 'Diameter SD artery',
-        # 'D_V_std': 'Diameter SD vein',
-        # 'mean_angle_taa': 'Temporal angle artery',
-        # 'mean_angle_tva': 'Temporal angle vein',
-        # 'eq_CRAE': 'CRAE',
-        # 'eq_CRVE': 'CRVE',
-        # 'ratio_CRAE_CRVE': 'CRAE/CRVE',
-        # 'VD_orig_all': 'Vascular density',
-        # 'VD_orig_artery': 'Vascular density artery',
-        # 'VD_orig_vein': 'Vascular density vein',
-        # 'ratio_AV_medianDiameter': 'Median diameter ratio',
-        # 'ratio_AV_DF': 'Tortuosity ratio',
         'area': 'Optic disc area',
         'cre_arteries': 'CRAE',
         'cre_veins': 'CRVE',
@@ -165,21 +134,69 @@ def latent_tif_clustermap(latent_df, tif_df, age_tif_r_p, rad_tif_r_p, fold, tif
         'blue_mean': 'Blue channel mean',
         'blue_std': 'Blue channel SD'
         }
-    kws = dict(cbar_kws=dict(orientation='horizontal'))
-    g = sns.clustermap(corr_matrix, cmap='seismic', metric='correlation', figsize=(14, 16), 
-                       xticklabels=False, dendrogram_ratio=0.1, **kws)
-    # g.figure.suptitle(f'LV-IDP correlations (software = {tif_software}): Fold = {fold}, n = {len(fold_df)}', y=1.03, fontsize=18)
+    # Shared normalization
+    norm = colors.Normalize(vmin=-0.4, vmax=0.4)
+    cmap = 'seismic'
+
+    # Subplot 1: clustermap
+    kws = dict(cbar=False)
+    g = sns.clustermap(
+        corr_matrix,
+        cmap=cmap,
+        norm=norm,
+        metric='correlation',
+        figsize=(14, 16),
+        xticklabels=False,
+        dendrogram_ratio=0.1,
+        **kws
+    )
+
+    # Customize yticklabels
     yticklabels = g.ax_heatmap.get_yticklabels()
-    # rename yticklabels using the dict and add correlation values 
+    # Sort heatmap_df to match the order of clustermap y labels before relabeling
+    heatmap_df = heatmap_df.reindex(index=[y.get_text() for y in yticklabels])
+    # Relabel yticklabels
     for i, y in enumerate(yticklabels):
-        # yticklabels[i] = f'{ylabels_dict[y.get_text()]}\n(age {age_tif_r_p[y.get_text()]}, RAD {rad_tif_r_p[y.get_text()]})'
-        yticklabels[i] = f'{ylabels_dict[y.get_text()]}\n(mean |r| = {mean_abs_corr["mean_abs_corr"][y.get_text()]}, age {age_tif_r_p[y.get_text()]})'
+        yticklabels[i] = f'{ylabels_dict[y.get_text()]}'
     g.ax_heatmap.set_yticklabels(yticklabels, rotation=0, fontsize=14)
     g.ax_heatmap.set_xlabel('Latent variables', fontsize=14)
-    g.ax_cbar.set_title('Pearson r', fontsize=14)
-    g.ax_cbar.set_position([0.89, 0.94, 0.2, 0.03])
+
+    # Adjust spacing: leave ~7/8 width for clustermap
+    g.fig.subplots_adjust(right=0.71)
+
+    # Add second heatmap axes with shared y-axis
+    ax = g.fig.add_axes([0.89, 0.01, 0.12, 0.882]) # [left, bottom, width, height]
+    sns.heatmap(
+        heatmap_df[['mean_r', 'r']],
+        cmap=cmap,
+        norm=norm,
+        annot=heatmap_df[['mean_r_annot', 'r_annot']],
+        fmt='',
+        ax=ax,
+        cbar=False,
+        annot_kws={"fontsize": 13}
+    )
+
+    # Remove the leftover colorbar axes
+    if hasattr(g, "ax_cbar"):
+        g.ax_cbar.remove()
+
+    # Labels for second heatmap
+    ax.set_ylabel('')  # hide redundant ylabel
+    ax.set_xticklabels(['Mean |r|', 'Age r'], rotation=45, ha='right', fontsize=14)
+    ax.set_yticklabels([]) 
+
+    # Add colorbar above second heatmap
+    cax = g.fig.add_axes([0.73, 0.92, 0.27, 0.02])  # [left, bottom, width, height]
+    sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
+    sm.set_array([])  # needed for colorbar
+    cbar = g.fig.colorbar(sm, cax=cax, orientation='horizontal')
+    cbar.set_label('Pearson r', fontsize=14, labelpad=10, x=0.5)  # move label on top
+    cbar.ax.xaxis.set_label_position('top')  # explicitly set position
+
+    # Save
     os.makedirs(out_dir, exist_ok=True)
-    g.savefig(f'{out_dir}latent_tif_clustermap_fold{fold}.jpg', dpi=300)
+    g.fig.savefig(f'{out_dir}latent_tif_clustermap_fold{fold}.jpg', dpi=300, bbox_inches='tight')
     print(f'Clustermap for fold {fold} saved to {out_dir}latent_tif_clustermap_fold{fold}.jpg')
 
 
@@ -201,15 +218,6 @@ if __name__ == '__main__':
             {0: 'train', 1: 'train', 2: 'val', 3: 'test', 4: 'train'}  # model 5
         ]
         tif_files_cols = { # expected format 'file_path': [[usecols], index_col, 'sep']
-            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_baseline.csv': [[0,1,2], 0, ','], # image intensity (old)
-            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_aria_phenotypes.csv': [[0,1,7,15,21,29,35], 0, ','],
-            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_bifurcations.csv': [[0,1], 0, ','],
-            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_diameter_variability.csv': [[0,5,6,7], 0, ','],
-            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_taa.csv': [[0,1], 0, ','],
-            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_tva.csv': [[0,1], 0, ','],
-            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_ratios_CRAE_CRVE.csv': [[0,2,5,8], 0, ','],
-            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-22_ratios_VD.csv': [[0,1,2,3], 0, ','],
-            # '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/image_phenotype/current_MULTITRAIT/2022-11-19_ratios_aria_phenotypes.csv': [[0,1,2], 0, ','],
             '/NVME/decrypted/scratch/multitrait/UK_BIOBANK_PREPRINT/optic_disc/od_all.csv': [[0,3], 0, ','], # optic disc area
             '/HDD/data/vascx/models_versions/v2/extracted_features/2024-09-18_all_vascx_features.csv': [[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14], 0, '\t'], # VascX features
             '/SSD/home/cbg/fundus/retinal_pigmentation_score.csv':[[0,4], 0, ','], # retinal pigmentation score
@@ -225,18 +233,9 @@ if __name__ == '__main__':
         latent_df = merge_test_sets_from_models(latent_files, m_sets)
         tif_df = make_tif_df(latent_df, tif_files_cols)
         age_df = format_rad_df(true_pred_files)
-        age_tif_r_p = age_tif_corr(age_df, 'true', tif_df)
-        rad_tif_r_p = age_tif_corr(age_df, 'rad', tif_df)
+        age_tif_r_df = age_tif_corr(age_df, 'true', tif_df)
+        age_tif_r_df['r'] = age_tif_r_df['r'].astype(float)
         for fold in range(len(latent_files)):
-            latent_tif_clustermap(latent_df, tif_df, age_tif_r_p, rad_tif_r_p, fold, out_dir=f'/NVME/decrypted/scratch/olga/retinal-age/post-pred/plots/{sex_group}/latent_vascx_tifs_clustermaps/')
+            latent_tif_clustermap(latent_df, tif_df, age_tif_r_df, fold, out_dir=f'/NVME/decrypted/scratch/olga/retinal-age/post-pred/plots/{sex_group}/latent_vascx_tifs_clustermaps/')
 
-    ## NEEDS EDIT: if want to find the latent with highest correlation with each TIF
-    # for f in range(5):
-    #     print(f'Fold {f}')
-    #     for t in tifs:
-    #         print(f'{t}')
-    #         corrs = [compute_pearsonr(tif[tif['fold']==f], df[df['fold']==f], t, str(l)) for l in range(1024)]
-    #         print(f'\tmax correlation with latents: {max(corrs)}')
-    #         print(f'\tmean correlation with latents: {np.mean(corrs)}')
-    #         print(f'\tmedian correlation with latents: {np.median(corrs)}')
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '\n')
