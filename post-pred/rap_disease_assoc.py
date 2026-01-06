@@ -3,7 +3,9 @@ Disease and risk factors associations with age delta (Cole-corrected) in the UK 
 - Linear models for continuously distributed risk factors (OLS)
 - Logistic regression models for binary diseases and risk factors
 - Models adjusted for demographic and SES covariates
+- Likelihood Ratio Test comparing full and reduced (without age delta) models
 - Plots of effect sizes with error bars
+- Tables with model results
 '''
 
 import os
@@ -15,7 +17,7 @@ import matplotlib.patches as mpatches
 import matplotlib.lines as mlines
 import statsmodels.api as sm
 from statsmodels.stats.multitest import fdrcorrection
-from scipy.stats import norm
+from scipy.stats import norm, chi2
 
 # labels for plotting
 LABEL_DICT = {
@@ -136,23 +138,39 @@ def z_test(b1, b2, se1, se2):
     p = norm.sf(abs(z))*2
     return z, p
 
+def lrt(sm_full, sm_reduced):
+    # likelihood ratio test (LRT) for nested models
+    llf_full = sm_full.llf
+    llf_reduced = sm_reduced.llf
+    lrt_stat = 2 * (llf_full - llf_reduced)
+    df_diff = sm_full.df_model - sm_reduced.df_model
+    p_value = chi2.sf(lrt_stat, df_diff)
+    return lrt_stat, p_value
+
 def sm_model(m_type, df, outcome, predictor, covariates):
     '''
     Run OLS or logistic regression model with statsmodels
     '''
     if m_type == 'ols':
-        model = sm.OLS(df[outcome], sm.add_constant(df[covariates + [predictor]]), missing='drop')
+        if predictor is None:
+            model = sm.OLS(df[outcome], sm.add_constant(df[covariates]), missing='drop')
+        else:
+            model = sm.OLS(df[outcome], sm.add_constant(df[covariates + [predictor]]), missing='drop')
     elif m_type == 'logit':
-        model = sm.Logit(df[outcome], sm.add_constant(df[covariates + [predictor]]), missing='drop')
+        if predictor is None:
+            model = sm.Logit(df[outcome], sm.add_constant(df[covariates]), missing='drop')
+        else:
+            model = sm.Logit(df[outcome], sm.add_constant(df[covariates + [predictor]]), missing='drop')
     results = model.fit()
     return results
 
-def sm_model_loop(m_type, df, outcomes, predictor, covariates, all_cov=False):
+def sm_model_loop(m_type, df, outcomes, predictor, covariates, all_cov=False, do_lrt=False):
     '''
     Loop through a list of outcomes and run models, saving results to a DataFrame
     If all_cov=True, covariates include all risk factors except the one being predicted
+    If do_lrt=True, models are compared to a reduced (nested) model without the predictor using Likelihood Ratio Test (LRT)
     '''
-    results = pd.DataFrame(index=outcomes, columns=['n', 'n_cases', 'b', 'se', 'p', 'ci_lo', 'ci_hi'])
+    results = pd.DataFrame(index=outcomes, columns=['n', 'n_cases', 'b', 'se', 'p', 'ci_lo', 'ci_hi', 'lrt_stat', 'lrt_p'])
     for outcome in outcomes:
         print(f'Outcome: {outcome}')
         if all_cov:
@@ -161,6 +179,13 @@ def sm_model_loop(m_type, df, outcomes, predictor, covariates, all_cov=False):
             res = sm_model(m_type, df, outcome, predictor, covariates)
         print(res.summary())
         print('\n')
+        if do_lrt:
+            # Reduced model without main predictor
+            res_reduced = sm_model(m_type, df, outcome, None, covariates)
+            # Likelihood Ratio Test
+            lrt_stat, p_value = lrt(res, res_reduced)
+            results.loc[outcome, 'lrt_stat'] = lrt_stat
+            results.loc[outcome, 'lrt_p'] = p_value
         if m_type == 'ols':
             results.loc[outcome, 'n'] = res.nobs
             results.loc[outcome, 'n_cases'] = res.nobs  # for OLS, n_cases is the same as nobs
@@ -191,7 +216,7 @@ def run_ols_models(df, m1_cov, m2_cov, con_var):
     # model 1
     m1_res = sm_model_loop('ols', df, con_var, 'delta_cole_z', m1_cov)
     # model 2
-    m2_res = sm_model_loop('ols', df, con_var, 'delta_cole_z', m2_cov)
+    m2_res = sm_model_loop('ols', df, con_var, 'delta_cole_z', m2_cov, do_lrt=True)
     return m0_res, m1_res, m2_res
 
 def run_logit_models(df, m1_cov, m2_cov, bin_var):
@@ -211,7 +236,7 @@ def run_logit_models(df, m1_cov, m2_cov, bin_var):
     # model 1
     m1_res = sm_model_loop('logit', df, bin_var, 'delta_cole_z', m1_cov)
     # model 2
-    m2_res = sm_model_loop('logit', df, bin_var, 'delta_cole_z', m2_cov)
+    m2_res = sm_model_loop('logit', df, bin_var, 'delta_cole_z', m2_cov, do_lrt=True)
     return m0_res, m1_res, m2_res
 
 def plot_hbar_effects(m_res, m_type, model, sex, outdir, supp_fig=False, signif='bonferroni'):
@@ -589,13 +614,13 @@ def all_combined_hbar_effects(
     ax[1].set_ylim(-0.5, len(logit_i_list) - 0.5)
     ax[1].grid(True, linestyle='--', alpha=0.6)
     # legend for colors and significance markers
-    male_sig = mlines.Line2D([], [], color='tab:blue', marker='s', linestyle='-', markersize=7, label='Male, FDR p<0.05')
-    female_sig = mlines.Line2D([], [], color='tab:orange', marker='^', linestyle='-', markersize=8, label='Female, FDR p<0.05')
-    both_sig = mlines.Line2D([], [], color='black', marker='o', linestyle='-', markersize=8, label='Combined, FDR p<0.05')
-    male_nonsig = mlines.Line2D([], [], color='tab:blue', marker='s', linestyle='--', markerfacecolor='none', markersize=7, label='Male, FDR p≥0.05')
-    female_nonsig = mlines.Line2D([], [], color='tab:orange', marker='^', linestyle='--', markerfacecolor='none', markersize=8, label='Female, FDR p≥0.05')
-    both_nonsig = mlines.Line2D([], [], color='black', marker='o', linestyle='--', markerfacecolor='none', markersize=8, label='Combined, FDR p≥0.05')
-    asterisk = mpatches.Patch(color='none', label='* Z-test p<0.05')
+    male_sig = mlines.Line2D([], [], color='tab:blue', marker='s', linestyle='-', markersize=7, label=r'Male $p_{FDR}$<0.05')
+    female_sig = mlines.Line2D([], [], color='tab:orange', marker='^', linestyle='-', markersize=8, label=r'Female $p_{FDR}$<0.05')
+    both_sig = mlines.Line2D([], [], color='black', marker='o', linestyle='-', markersize=8, label=r'Combined $p_{FDR}$<0.05')
+    male_nonsig = mlines.Line2D([], [], color='tab:blue', marker='s', linestyle='--', markerfacecolor='none', markersize=7, label=r'Male $p_{FDR}$≥0.05')
+    female_nonsig = mlines.Line2D([], [], color='tab:orange', marker='^', linestyle='--', markerfacecolor='none', markersize=8, label=r'Female $p_{FDR}$≥0.05')
+    both_nonsig = mlines.Line2D([], [], color='black', marker='o', linestyle='--', markerfacecolor='none', markersize=8, label=r'Combined $p_{FDR}$≥0.05')
+    asterisk = mpatches.Patch(color='none', label=r'* Z-test $p$<0.05')
     fig.legend(handles=[male_sig, female_sig, both_sig, male_nonsig, female_nonsig, both_nonsig, asterisk], loc='lower right', bbox_to_anchor=(0.99, 0.055), frameon=True, fontsize=11)
     plt.tight_layout()
     fig.savefig(f'{outdir}ols_logit_effects_hbar.jpg', dpi=300)
