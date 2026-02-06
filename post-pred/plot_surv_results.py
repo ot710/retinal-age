@@ -1,8 +1,11 @@
 '''
 Plot survival analysis results in fully adjusted models (socio-demographics and Framingham covariates).
 Compare HR in females and males with a z-test, and add an asterisk when significant.
-'''
+Plot relative importance of RAG and covariates (% log-likelihood chi2 change when variable is removed).
 
+Bash command:
+nice nohup python3.7 -u plot_surv_results.py >> ./out/plot_surv_results.out &
+'''
 
 import datetime
 import pandas as pd
@@ -10,6 +13,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 import matplotlib.lines as mlines
+from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 import statsmodels.api as sm
 from statsmodels.stats.multitest import fdrcorrection
 from scipy.stats import norm
@@ -25,7 +29,23 @@ LABEL_DICT = {
     'date_thrombotic_event': 'Thrombosis',
     'date_cvd_event': 'CVD',
     'date_cancer_event': 'Cancer',
-    'date_copd_event': 'COPD'
+    'date_copd_event': 'COPD',
+    'age_z': 'Age',
+    'previous_event': 'Previous event',
+    'sex_m': 'Sex',
+    'smoking_status': 'Smoking',
+    'med_bp': 'BP med.',
+    'bmi_z': 'BMI',
+    'hdl_z': 'HDL',
+    'diabetes': 'Diabetes',
+    'sbp_z': 'SBP',
+    'edu_cat': 'Education',
+    'cholesterol_z': 'Cholesterol',
+    'idp_z': 'RAG',
+    'income_cat': 'Income',
+    'townsend_z': 'Townsend',
+    'height_z': 'Height',
+    'ethnicity_w': 'Ethnicity'
     }
 
 def z_test(b1, b2, se1, se2):
@@ -43,7 +63,10 @@ def surv_hbar_effects(
         result_outdir,
         fontsize=13,
         v_offset=0.22, 
-        signif='fdr'
+        signif='fdr',
+        annot = None,
+        annot_xcoord=None,
+        annot_ycoord=None
         ):
     '''
     Horizontal bars effect plots for all sexes on a single figure.
@@ -175,6 +198,8 @@ def surv_hbar_effects(
     ax.axvline(1, color='black', lw=1, alpha=0.6)
     ax.set_ylim(-0.5, len(i_list) - 0.5)
     ax.grid(True, linestyle='--', alpha=0.6)
+    if annot is not None: # annotate figure panel letter
+        ax.text(annot_xcoord, annot_ycoord, annot, transform=ax.transAxes, fontsize=fontsize+2, va='top', ha='left', fontweight='bold')
     fig.legend(handles=[male_sig, female_sig, both_sig, male_nonsig, female_nonsig, both_nonsig], 
                loc='lower right', bbox_to_anchor=(0.97, 0.12), frameon=True, fontsize=11)
     plt.tight_layout()
@@ -182,11 +207,152 @@ def surv_hbar_effects(
     print(f'Plot saved to {plot_outdir}surv_full_cov_effects_hbar.jpg')
     plt.close()
 
+def surv_hbar_importance(
+        outcome_list,
+        importance_dir,
+        plot_outdir,
+        file_nm='surv_importance_hbar',
+        log_scale=False,
+        fontsize=13,
+        annot=None,
+        annot_xcoord=None,
+        annot_ycoord=None,
+        show_legend=True
+        ):
+    # initialize figure
+    if len(outcome_list) == 10:
+        fig, axs = plt.subplots(2, 5, figsize=(20, 8))
+    elif len(outcome_list) == 9:
+        fig, axs = plt.subplots(3, 3, figsize=(12, 12))
+    elif len(outcome_list) == 8:
+        fig, axs = plt.subplots(2, 4, figsize=(16, 8))
+    elif len(outcome_list) == 6:
+        fig, axs = plt.subplots(2, 3, figsize=(12, 8))
+    elif len(outcome_list) == 4:
+        fig, axs = plt.subplots(2, 2, figsize=(8, 8))
+    else:
+        fig, axs = plt.subplots(1, len(outcome_list), figsize=(5 * len(outcome_list), 5))
+
+    if len(outcome_list) == 1:
+        axs = [axs]
+    else:
+        axs = axs.flatten()
+
+    for i, outcome in enumerate(outcome_list):
+        # read importance results
+        imp_b = pd.read_csv(f'{importance_dir}surv_{outcome}_mva_importance_both.csv', index_col=1)
+        imp_f = pd.read_csv(f'{importance_dir}surv_{outcome}_mva_importance_female.csv', index_col=1)
+        imp_m = pd.read_csv(f'{importance_dir}surv_{outcome}_mva_importance_male.csv', index_col=1)
+
+        # add dummy "sex_m" row to female and male tables
+        imp_f.loc['sex_m'] = 0.0
+        imp_m.loc['sex_m'] = 0.0
+
+        # re-order female and male tables to match combined order
+        imp_f = imp_f.reindex(imp_b.index)
+        imp_m = imp_m.reindex(imp_b.index)
+
+        if log_scale:
+            # clip values below 1% to avoid log-scale issues
+            imp_b_plot = imp_b['percent_mva'].clip(lower=0.1)
+            imp_f_plot = imp_f['percent_mva'].clip(lower=0.1)
+            imp_m_plot = imp_m['percent_mva'].clip(lower=0.1)
+
+            # plot horizontal bars
+            y_pos = np.arange(len(imp_b))
+            axs[i].barh(y_pos - 0.2, imp_b_plot, height=0.2, color='black', label='Combined')
+            axs[i].barh(y_pos, imp_f_plot, height=0.2, color='tab:orange', label='Female')
+            axs[i].barh(y_pos + 0.2, imp_m_plot, height=0.2, color='tab:blue', label='Male')
+
+            # set log scale
+            axs[i].set_xscale('log')
+            axs[i].set_xticks([0.1, 1, 10, 100])
+            axs[i].set_xticklabels(['0.1', '1', '10', '100'], fontsize=fontsize)
+            axs[i].set_xlim(0.1, 100)
+            if show_legend:
+                axs[i].annotate(
+                    'Values <0.1% clipped',
+                    xy=(0.01, 0.01),
+                    xycoords='axes fraction',
+                    fontsize=fontsize-4,
+                    alpha=0.6
+                )
+
+        else:
+            # plot horizontal bars
+            y_pos = np.arange(len(imp_b))
+            axs[i].barh(y_pos - 0.2, imp_b['percent_mva'], height=0.2, color='black', label='Combined')
+            axs[i].barh(y_pos, imp_f['percent_mva'], height=0.2, color='tab:orange', label='Female')
+            axs[i].barh(y_pos + 0.2, imp_m['percent_mva'], height=0.2, color='tab:blue', label='Male')
+
+        ## THIS IS FOR INLET PLOTS, DELETE IF NOT USED
+        # # subdominant variables (without top k variables above 15%)
+        # top_k = max((imp_b['percent_mva'] > 15).sum(), (imp_f['percent_mva'] > 15).sum(), (imp_m['percent_mva'] > 15).sum())
+        # imp_b_sub = imp_b.iloc[top_k:]
+        # imp_f_sub = imp_f.iloc[top_k:]
+        # imp_m_sub = imp_m.iloc[top_k:]
+
+        # y_pos_sub = np.arange(len(imp_b_sub))
+
+        # if max(imp_b['percent_mva'].max(), imp_f['percent_mva'].max(), imp_m['percent_mva'].max()) > 45:
+        #     # add inset for subdominant variables
+        #     axins = inset_axes(
+        #         axs[i],
+        #         width="45%",     # relative to parent
+        #         height="45%",
+        #         loc="lower right",
+        #         borderpad=2
+        #     )
+        #     axins.barh(y_pos_sub - 0.2, imp_b_sub['percent_mva'], height=0.2, color='black')
+        #     axins.barh(y_pos_sub,       imp_f_sub['percent_mva'], height=0.2, color='tab:orange')
+        #     axins.barh(y_pos_sub + 0.2, imp_m_sub['percent_mva'], height=0.2, color='tab:blue')
+        #     # configure inset axis
+        #     axins.set_yticks(y_pos_sub)
+        #     axins.set_yticklabels(
+        #         [LABEL_DICT.get(v, v) for v in imp_b_sub.index],
+        #         fontsize=fontsize-4
+        #     )
+        #     # put RAG label in bold
+        #     for j, var in enumerate(imp_b_sub.index):
+        #         if var == 'idp_z':
+        #             axins.get_yticklabels()[j].set_fontweight('bold')
+            # axins.invert_yaxis()
+            # # zoom to sub-leading range
+            # xmax = max(
+            #     imp_b_sub['percent_mva'].max(),
+            #     imp_f_sub['percent_mva'].max(),
+            #     imp_m_sub['percent_mva'].max()
+            # )
+            # axins.set_xlim(0, xmax * 1.1)
+            # axins.set_title(f"Excluding top predictors", fontsize=fontsize-3)
+            # axins.grid(True, linestyle='--', alpha=0.5)
+
+        axs[i].set_yticks(y_pos)
+        axs[i].set_yticklabels([LABEL_DICT.get(var, var) for var in imp_b.index], fontsize=fontsize)
+        # put RAG label in bold
+        for j, var in enumerate(imp_b.index):
+            if var == 'idp_z':
+                axs[i].get_yticklabels()[j].set_fontweight('bold')
+        axs[i].set_xlabel('Contribution (%)', fontsize=fontsize)
+        axs[i].set_title(f'{LABEL_DICT.get(outcome, outcome)}', fontsize=fontsize+2)
+        axs[i].invert_yaxis()
+        axs[i].grid(True, linestyle='--', alpha=0.6)
+        if show_legend:
+            axs[i].legend(loc='lower right', bbox_to_anchor=(0.97, 0.05), fontsize=fontsize-2)
+    if annot is not None: # annotate figure panel letter
+        axs[0].text(annot_xcoord, annot_ycoord, annot, transform=axs[0].transAxes, fontsize=fontsize+2, va='top', ha='left', fontweight='bold')
+    plt.tight_layout()
+    fig.savefig(f'{plot_outdir}{file_nm}.jpg', dpi=300)
+    print(f'Plot saved to {plot_outdir}{file_nm}.jpg')
+    plt.close()
+
+
 if __name__ == '__main__':
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-    OUTDIR = '../plots/'
-    DATADIR = '../results/'
+    OUTDIR = './plots/'
+    DATADIR = './results/surv/'
     
+    # Figure 3, panel a
     surv_hbar_effects(
         DATADIR+'surv_full_cov_results_both.csv',
         DATADIR+'surv_full_cov_results_female.csv',
@@ -195,7 +361,51 @@ if __name__ == '__main__':
         DATADIR,
         fontsize=13,
         v_offset=0.22,
-        signif='fdr'
+        signif='fdr',
+        annot = 'a',
+        annot_xcoord=-0.16, 
+        annot_ycoord=1.07
+    )
+
+    # Figure 3, panel b
+    surv_hbar_importance(
+        outcome_list=['date_death_event'],
+        importance_dir=DATADIR,
+        plot_outdir=OUTDIR,
+        file_nm='surv_importance_hbar_death',
+        log_scale=True,
+        fontsize=13,
+        annot='b',
+        annot_xcoord=-0.32,
+        annot_ycoord=1.06,
+        show_legend=True
+    )
+    
+    # Figure 3, panel c
+    surv_hbar_importance(
+        outcome_list=['date_copd_event', 'date_stroke_event', 'date_dementia_event', 
+                      'date_thrombotic_event', 'date_cvd_event', 'date_cancer_event'],
+        importance_dir=DATADIR,
+        plot_outdir=OUTDIR,
+        file_nm='surv_importance_hbar_2x3',
+        log_scale=True,
+        fontsize=13,
+        annot='c',
+        annot_xcoord=-0.6,
+        annot_ycoord=1.08,
+        show_legend=False
+    )
+
+    # Supp. figure
+    surv_hbar_importance(
+        outcome_list=['date_ihd_event', 'date_nic_event', 'date_mi_event'],
+        importance_dir=DATADIR,
+        plot_outdir=OUTDIR,
+        file_nm='surv_importance_hbar_supp',
+        log_scale=True,
+        fontsize=13,
+        annot=None,
+        show_legend=True
     )
 
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
