@@ -1,6 +1,6 @@
 '''
 Compute pairwise correlations between latents and tangible image features (TIFs) for each fold and plot a clustermap.
-To the right of the clustermap, show mean absolute correlation of each TIF with all latents and correlation of each TIF with true age.
+To the right of the clustermap, show mean absolute correlation of each TIF with all latents and correlation of each TIF with age and RAG.
 
 Bash command:
 nice nohup python3.8 -u latent_tif_corr.py >> ./out/latent_tif_corr.out &
@@ -34,12 +34,12 @@ def merge_test_sets_from_models(latent_files, m_sets):
     # merge latents into one df
     return pd.concat(latents)
 
-def format_rad_df(true_pred_files):
+def format_rag_df(true_pred_files):
     # concatenate all true_pred files (raw model outputs)
-    rad_df = pd.concat([pd.read_csv(f, index_col=0) for f in true_pred_files])
-    # compute age delta
-    rad_df['rad'] = rad_df['pred'] - rad_df['true']
-    return rad_df
+    rag_df = pd.concat([pd.read_csv(f, index_col=0) for f in true_pred_files])
+    # compute age gap
+    rag_df['rag'] = rag_df['pred'] - rag_df['true']
+    return rag_df
 
 def make_tif_df(latent_df, tif_files_cols):
     """
@@ -69,22 +69,25 @@ def pearson_result_to_string(result, show_p=False, signif_star=True):
     else:
         return f'r = {result[0]:.2f}, p = {result[1]:.1e}' if show_p else f'r = {result[0]:.2f}'
 
-def age_tif_corr(age_df, age_col, tif_df):
+def age_rag_tif_corr(rag_df, age_col, rag_col, tif_df):
     """
-    Compute pairwise correlations: retinal age delta-TIFs and true age-TIFs.
-    age_df contains the raw model output (before averaging eyes and correcting for bias).
+    Compute pairwise correlations: retinal age gap-TIFs and true age-TIFs.
+    rag_df contains the raw model output (before averaging eyes and correcting for bias, because we need image-level values).
     """
     tif_list = [col for col in tif_df.columns if col not in ['fold', 'age']]
-    total_df = age_df.merge(tif_df, left_index=True, right_index=True, how='inner')
+    total_df = rag_df.merge(tif_df, left_index=True, right_index=True, how='inner')
     total_df.dropna(inplace=True)
-    age_tif_r_df = pd.DataFrame(index=tif_list, columns=['r', 'r_annot'])
+    age_rag_tif_r_df = pd.DataFrame(index=tif_list, columns=['age_r', 'rag_r', 'age_r_annot', 'rag_r_annot'])
     for tif in tif_list:
-        r, p = pearsonr(total_df[tif], total_df[age_col])
-        age_tif_r_df.loc[tif, 'r'] = r
-        age_tif_r_df.loc[tif, 'r_annot'] = f'{r:.2f}' if p >= 0.05 else f'{r:.2f}*'
-    return age_tif_r_df
+        r_age, p_age = pearsonr(total_df[tif], total_df[age_col])
+        r_rag, p_rag = pearsonr(total_df[tif], total_df[rag_col])
+        age_rag_tif_r_df.loc[tif, 'age_r'] = r_age
+        age_rag_tif_r_df.loc[tif, 'rag_r'] = r_rag
+        age_rag_tif_r_df.loc[tif, 'age_r_annot'] = f'{r_age:.2f}' if p_age >= 0.05 else f'{r_age:.2f}*'
+        age_rag_tif_r_df.loc[tif, 'rag_r_annot'] = f'{r_rag:.2f}' if p_rag >= 0.05 else f'{r_rag:.2f}*'
+    return age_rag_tif_r_df
 
-def latent_tif_clustermap(latent_df, tif_df, age_tif_r_df, fold, tif_software='VascX', n_latents=1024, out_dir=None):
+def latent_tif_clustermap(latent_df, tif_df, age_rag_tif_r_df, fold, tif_software='VascX', n_latents=1024, out_dir=None):
     """
     Plot a clustermap of the correlation matrix between latents and TIFs for a given fold.
     """
@@ -105,8 +108,8 @@ def latent_tif_clustermap(latent_df, tif_df, age_tif_r_df, fold, tif_software='V
     mean_abs_corr = pd.DataFrame(corr_matrix.abs().mean(axis=1), columns=['mean_r'], index=tifs)
     # make annotation column
     mean_abs_corr['mean_r_annot'] = mean_abs_corr['mean_r'].apply(lambda x: f'{x:.2f}' if x > 0.01 else '0.00')
-    # merge mean_abs_corr and age_tif_r_df
-    heatmap_df = mean_abs_corr.merge(age_tif_r_df, left_index=True, right_index=True, how='left')
+    # merge mean_abs_corr and age_rag_tif_r_df
+    heatmap_df = mean_abs_corr.merge(age_rag_tif_r_df, left_index=True, right_index=True, how='left')
     # y labels for clustermap
     ylabels_dict = {
         'intensity_std': 'Intensity SD',
@@ -167,10 +170,10 @@ def latent_tif_clustermap(latent_df, tif_df, age_tif_r_df, fold, tif_software='V
     # Add second heatmap axes with shared y-axis
     ax = g.fig.add_axes([0.89, 0.01, 0.12, 0.882]) # [left, bottom, width, height]
     sns.heatmap(
-        heatmap_df[['mean_r', 'r']],
+        heatmap_df[['mean_r', 'age_r', 'rag_r']],
         cmap=cmap,
         norm=norm,
-        annot=heatmap_df[['mean_r_annot', 'r_annot']],
+        annot=heatmap_df[['mean_r_annot', 'age_r_annot', 'rag_r_annot']],
         fmt='',
         ax=ax,
         cbar=False,
@@ -183,7 +186,7 @@ def latent_tif_clustermap(latent_df, tif_df, age_tif_r_df, fold, tif_software='V
 
     # Labels for second heatmap
     ax.set_ylabel('')  # hide redundant ylabel
-    ax.set_xticklabels(['Mean |r|', 'Age r'], rotation=45, ha='right', fontsize=14)
+    ax.set_xticklabels(['Mean |r|', 'Age r', 'RAG r'], rotation=45, ha='right', fontsize=14)
     ax.set_yticklabels([]) 
 
     # Add colorbar above second heatmap
@@ -232,10 +235,11 @@ if __name__ == '__main__':
         ]
         latent_df = merge_test_sets_from_models(latent_files, m_sets)
         tif_df = make_tif_df(latent_df, tif_files_cols)
-        age_df = format_rad_df(true_pred_files)
-        age_tif_r_df = age_tif_corr(age_df, 'true', tif_df)
-        age_tif_r_df['r'] = age_tif_r_df['r'].astype(float)
+        rag_df = format_rag_df(true_pred_files)
+        age_rag_tif_r_df = age_rag_tif_corr(rag_df, 'true', 'rag', tif_df)
+        age_rag_tif_r_df['age_r'] = age_rag_tif_r_df['age_r'].astype(float)
+        age_rag_tif_r_df['rag_r'] = age_rag_tif_r_df['rag_r'].astype(float)
         for fold in range(len(latent_files)):
-            latent_tif_clustermap(latent_df, tif_df, age_tif_r_df, fold, out_dir=f'/NVME/decrypted/scratch/olga/retinal-age/post-pred/plots/{sex_group}/latent_vascx_tifs_clustermaps/')
+            latent_tif_clustermap(latent_df, tif_df, age_rag_tif_r_df, fold, out_dir=f'/NVME/decrypted/scratch/olga/retinal-age/post-pred/plots/{sex_group}/latent_vascx_tifs_clustermaps/')
 
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '\n')
