@@ -210,6 +210,14 @@ def format_data(df):
     df.loc[df['smoking_status_1'] == 'Previous', 'smoking_pre_vs_nev_1'] = 1
     df.loc[df['smoking_status_1'] == 'Never', 'smoking_pre_vs_nev_1'] = 0
 
+    # smoking current (for Framingham Risk Score)
+    df['smoking_current_0'] = np.nan
+    df.loc[df['smoking_status_0'] == 'Current', 'smoking_current_0'] = 1
+    df.loc[df['smoking_status_0'].isin(['Never', 'Previous']), 'smoking_current_0'] = 0
+    df['smoking_current_1'] = np.nan
+    df.loc[df['smoking_status_1'] == 'Current', 'smoking_current_1'] = 1
+    df.loc[df['smoking_status_1'].isin(['Never', 'Previous']), 'smoking_current_1'] = 0
+
     # alcohol regular (1,2,3) vs never (6) and occasional (4,5) vs never (6)
     alc2num = {'Daily or almost daily':1,
                'Three or four times a week':2,
@@ -304,6 +312,9 @@ def format_data(df):
     df.rename(columns={'telomere_0': 'telomere_0_z', 'telomere_1': 'telomere_1_z'}, inplace=True)
     df.loc[df['telomere_0_z'].abs() > 4, 'telomere_0_z'] = np.nan
     df.loc[df['telomere_1_z'].abs() > 4, 'telomere_1_z'] = np.nan
+
+    # drop age column (this one is not as precise as the true age column in the pheno file)
+    df.drop(columns=['age'], inplace=True)
     
     return df
 
@@ -311,7 +322,7 @@ def format_data(df):
 def prep_pheno_file(pheno_dir, 
                     sex, 
                     pheno_file = 'true_pred_cole',
-                    pheno_list = ['delta_cole'],
+                    pheno_list = ['delta_cole', 'pred_cole'],
                     inst2keep = 'first' # default 'zero' (inst 0 only), alt. 'first' (first available inst)
                     ):
     """
@@ -327,10 +338,9 @@ def prep_pheno_file(pheno_dir,
     df = replace_oldeid_neweid(df, DATA_DIR+'/eid_map_tortuosity_to_vascx.csv')
     df.rename(columns={'true': 'age'}, inplace=True)
     df['age2'] = df['age']**2
-    # z-score age, age2 and delta_cole
+    # z-score age, age2, delta_cole, and pred_cole
     for var in ['age', 'age2'] + pheno_list:
         df[f'{var}_z'] = (df[var] - df[var].mean()) / df[var].std()
-    df.drop(columns=['age', 'age2'] + pheno_list, inplace=True)
     return df
 
 
@@ -342,10 +352,10 @@ def simple_impute(df, var_list_type_dict):
     for var, typ in var_list_type_dict.items():
         if typ == 'cat':
             print(f'Imputing {var} with mode')
-            imp_df[var] = imp_mode.fit_transform(imp_df[[var]])
+            imp_df[var] = imp_mode.fit_transform(imp_df[[var]]).ravel()
         else:
             print(f'Imputing {var} with mean')
-            imp_df[var] = imp_mean.fit_transform(imp_df[[var]])
+            imp_df[var] = imp_mean.fit_transform(imp_df[[var]]).ravel()
     return imp_df
 
 def multivariate_impute(df, var_list_type_dict, method, k=5):
@@ -382,15 +392,11 @@ def prep_data_file(ukb_data_dir, out_dir, do_simple_impute, do_knn_impute, do_it
     # clean the data
     clean_df = format_data(ukb_all)
 
-    # # save clean (unimputed) dataset
-    # clean_df.to_csv(f'{out_dir}{out_cov_name}.csv', index=False)
-    # print(f"Saved preprocessed dataset to {out_dir}{out_cov_name}.csv")
-
-    # check for missing data in each column
-    print("Checking for missing data...")
-    for col in clean_df.columns:
-        n_mis = clean_df[col].isnull().sum()
-        print(f"\t{col} has {n_mis} ({np.round(n_mis/len(clean_df[col])*100, 2)}%) missing values")
+    # # check for missing data in each column
+    # print("Checking for missing data...")
+    # for col in clean_df.columns:
+    #     n_mis = clean_df[col].isnull().sum()
+    #     print(f"\t{col} has {n_mis} ({np.round(n_mis/len(clean_df[col])*100, 2)}%) missing values")
 
     # # perform Little's MCAR test
     # mt = MCARTest(method="little")
@@ -407,13 +413,11 @@ def prep_data_file(ukb_data_dir, out_dir, do_simple_impute, do_knn_impute, do_it
         for col in df.columns:
             if (col.endswith('_0')) and (col not in ['date_cancer_0', 'date_cancer_1', 'date_death_0', 'date_death_1']):
                 col_name = col[:-2]
-                df.loc[df['inst']==0, col_name] = df[col]
-                df.loc[df['inst']==1, col_name] = df[col_name+'_1']
+                df[col_name] = df[col_name + '_0'].where(df['inst'] == 0, df[col_name + '_1'])
                 df = df.drop(columns=[col, col_name+'_1'])
             elif col.endswith('_0_z'):
                 col_name = col[:-4]
-                df.loc[df['inst']==0, col_name+'_z'] = df[col]
-                df.loc[df['inst']==1, col_name+'_z'] = df[col_name+'_1_z']
+                df[col_name+'_z'] = df[col_name + '_0_z'].where(df['inst'] == 0, df[col_name + '_1_z'])
                 df = df.drop(columns=[col, col_name+'_1_z'])
         df.drop(columns=['Unnamed: 0', 'Unnamed: 0_x', 'Unnamed: 0_y'], inplace=True)
         df.to_csv(f'{out_dir}disease_assoc_data_{sex}.csv', index=False)
@@ -447,6 +451,29 @@ def prep_surv_data_file(disease_data_dir, disease_data_fn, surv_data_cat, surv_c
         print(f'Preparing survival analysis data file for {sex}...')
         # load disease data
         df = pd.read_csv(f'{disease_data_dir}{disease_data_fn}_{sex}.csv')
+        # calculate Framingham Risk Score (FRS) for 10-year CVD risk prediction
+        frs_varnames = {'age': 'frs', 'pred_cole': 'rfrs'} # regular FRS and "retinal" FRS
+        for age in ['age', 'pred_cole']:
+            frs_vars = [age, 'cholesterol', 'hdl', 'sbp', 'med_bp', 'smoking_current', 'diabetes']
+            varname = frs_varnames[age]
+            # female formula
+            df.loc[(df['sex_m']==0) & (df[frs_vars].notna().all(axis=1)), varname] = 1 - 0.95012 ** np.exp((
+                2.32888 * np.log(df[age]) +
+                1.20904 * np.log(df['cholesterol']) -
+                0.70833 * np.log(df['hdl']) +
+                2.76157 * np.log(df['sbp']) * (1 - df['med_bp']) + # not treated
+                2.82263 * np.log(df['sbp']) * df['med_bp'] + # treated
+                0.52873 * df['smoking_current'] +
+                0.69154 * df['diabetes']) - 26.1931)
+            # male formula
+            df.loc[(df['sex_m']==1) & (df[frs_vars].notna().all(axis=1)), varname] = 1 - 0.88936 ** np.exp((
+                3.06117 * np.log(df[age]) + 
+                1.12370 * np.log(df['cholesterol']) -
+                0.93263 * np.log(df['hdl']) +
+                1.93303 * np.log(df['sbp']) * (1 - df['med_bp']) + # not treated
+                1.99881 * np.log(df['sbp']) * df['med_bp'] + # treated
+                0.65451 * df['smoking_current'] +
+                0.57367 * df['diabetes']) - 23.9802)
         # aggregate survival outcomes by category
         for cat, fields in surv_data_cat.items():
             aggregate_mult_instance_event_dates(df, fields, 'attendance_date', 
@@ -457,7 +484,10 @@ def prep_surv_data_file(disease_data_dir, disease_data_fn, surv_data_cat, surv_c
         for cat in cvd_list:
             df.loc[df[f'had_previous_{cat}_event'] == 1, 'had_previous_cvd_event'] = 1
         # keep only needed variables
-        df = df[surv_cols]
+        if sex == 'female':
+            df = df[surv_cols+['age', 'had_menopause']]
+        else:
+            df = df[surv_cols]
         # save survival analysis data
         df.to_csv(f'{out_dir}surv_data_{sex}.csv', index=False)
         print(f'Saved survival analysis data to {out_dir}surv_data_{sex}.csv')
@@ -493,10 +523,10 @@ if __name__ == "__main__":
     'death': ['date_death_0', 'date_death_1']
     }
     # columns to keep in the survival analysis data
-    SURV_COLS = ['delta_cole_z', 'sex_m', 'age_z', 'age2_z', 'height_z', 'height2_z', 'ethnicity_w', 
+    SURV_COLS = ['delta_cole_z', 'pred_cole_z', 'sex_m', 'age_z', 'age2_z', 'height_z', 'height2_z', 'ethnicity_w',
                  'genetic_pca_p22009_1', 'genetic_pca_p22009_2', 'genetic_pca_p22009_3', 'genetic_pca_p22009_4', 'genetic_pca_p22009_5', 'genetic_pca_p22009_6', 'genetic_pca_p22009_7', 'genetic_pca_p22009_8', 'genetic_pca_p22009_9', 'genetic_pca_p22009_10', 
                  'townsend_z', 'income_cat', 'edu_cat', 
-                 'sbp_z', 'hdl_z', 'diabetes', 'bmi_z', 'smoking_status', 'cholesterol_z', 'med_bp',
+                 'sbp_z', 'hdl_z', 'diabetes', 'bmi_z', 'smoking_status', 'cholesterol_z', 'med_bp', 'frs', 'rfrs',
                  'attendance_date', 'date_death_event', 
                  'date_dementia_event', 'had_previous_dementia_event',
                  'date_copd_event', 'had_previous_copd_event',
