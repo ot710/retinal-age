@@ -64,17 +64,7 @@ LABEL_DICT = {
     'visual_mem': 'Visual memory',
     'prospective_mem': 'Prospective memory',
     'had_menopause': 'Postmenopausal',
-    'had_children': 'Had children',
-    'date_death_event': 'Death',
-    'date_dementia_event': 'Dementia',
-    'date_stroke_event': 'Stroke',
-    'date_mi_event': 'Myocardial infarction',
-    'date_ihd_event': 'Ischemic heart disease',
-    'date_nic_event': 'Non-ischemic cardiomyopathy',
-    'date_thrombotic_event': 'Thrombotic event',
-    'date_cvd_event': 'CVD',
-    'date_cancer_event': 'Cancer',
-    'date_copd_event': 'COPD'
+    'had_children': 'Had children'
     }
 
 # labels for supplementary figures
@@ -161,7 +151,7 @@ def sm_model(m_type, df, outcome, predictor, covariates):
             model = sm.Logit(df[outcome], sm.add_constant(df[covariates]), missing='drop')
         else:
             model = sm.Logit(df[outcome], sm.add_constant(df[covariates + [predictor]]), missing='drop')
-    results = model.fit()
+    results = model.fit(disp=0) # disp=0 to suppress output message
     return results
 
 def sm_model_loop(m_type, df, outcomes, predictor, covariates, all_cov=False, do_lrt=False):
@@ -172,13 +162,13 @@ def sm_model_loop(m_type, df, outcomes, predictor, covariates, all_cov=False, do
     '''
     results = pd.DataFrame(index=outcomes, columns=['n', 'n_cases', 'b', 'se', 'p', 'ci_lo', 'ci_hi', 'lrt_stat', 'lrt_p'])
     for outcome in outcomes:
-        print(f'Outcome: {outcome}')
+        # print(f'Outcome: {outcome}')
         if all_cov:
             res = sm_model(m_type, df, outcome, predictor, covariates + [rf for rf in outcomes if rf != outcome])
         else:
             res = sm_model(m_type, df, outcome, predictor, covariates)
-        print(res.summary())
-        print('\n')
+        # print(res.summary())
+        # print('\n')
         if do_lrt:
             # Reduced model without main predictor
             res_reduced = sm_model(m_type, df, outcome, None, covariates)
@@ -625,8 +615,232 @@ def all_combined_hbar_effects(
     plt.tight_layout()
     fig.savefig(f'{outdir}ols_logit_effects_hbar.jpg', dpi=300)
     print(f'Plot saved to {outdir}ols_logit_effects_hbar.jpg')
+    # save corrected p-values from the 3 sex groups
+    fdr_df = pd.DataFrame()
+    for pheno in b_ols_res.index:
+        fdr_df.loc[pheno, 'p_fdr_both'] = b_ols_res.loc[pheno, 'p_corr']
+    for pheno in b_logit_res.index:
+        fdr_df.loc[pheno, 'p_fdr_both'] = b_logit_res.loc[pheno, 'p_corr']
+    for pheno in f_ols_res.index:
+        fdr_df.loc[pheno, 'p_fdr_female'] = f_ols_res.loc[pheno, 'p_corr']
+    for pheno in f_logit_res.index:
+        fdr_df.loc[pheno, 'p_fdr_female'] = f_logit_res.loc[pheno, 'p_corr']
+    for pheno in m_ols_res.index:
+        fdr_df.loc[pheno, 'p_fdr_male'] = m_ols_res.loc[pheno, 'p_corr']
+    for pheno in m_logit_res.index:
+        fdr_df.loc[pheno, 'p_fdr_male'] = m_logit_res.loc[pheno, 'p_corr']
+    fdr_df.to_csv(outdir + f'disease_m2_fdr_pvals.csv')
     plt.close()
 
+
+def female_strat_hbar_effects(
+        g1_ols_res_path, # group 1
+        g2_ols_res_path, # group 2
+        m_ols_res_path, # male results
+        g1_logit_res_path,
+        g2_logit_res_path,
+        m_logit_res_path,
+        fdr_p_path,
+        outdir,
+        outname,
+        group_labels,
+        fontsize=13,
+        v_offset=0.22, 
+        signif='fdr'
+        ):
+    '''
+    Horizontal bars effect plots from OLS and logit for female stratified analysis, including males for reference.
+    Z-test is used to compare OLS and logit effects between groups.
+    P-values are corrected for all tests (OLS + logit).
+    'signif' -- 'bonferroni', 'fdr' or None (uncorrected)
+    '''
+    # create output directory if it doesn't exist
+    if not os.path.exists(outdir):
+        os.makedirs(outdir)
+    # read results
+    g1_ols_res = pd.read_csv(g1_ols_res_path, index_col=0)
+    g2_ols_res = pd.read_csv(g2_ols_res_path, index_col=0)
+    m_ols_res = pd.read_csv(m_ols_res_path, index_col=0)
+    g1_logit_res = pd.read_csv(g1_logit_res_path, index_col=0)
+    g2_logit_res = pd.read_csv(g2_logit_res_path, index_col=0)
+    m_logit_res = pd.read_csv(m_logit_res_path, index_col=0)
+    fdr_p_res = pd.read_csv(fdr_p_path, index_col=0)
+
+    # z-test for OLS and logit effects (between the 2 female groups)
+    z_res = pd.DataFrame(columns=['z', 'p', 'p_corr'])
+    for pheno in g1_ols_res.index:
+        z, zp = z_test(g1_ols_res.loc[pheno, 'b'],
+                       g2_ols_res.loc[pheno, 'b'],
+                       g1_ols_res.loc[pheno, 'se'],
+                       g2_ols_res.loc[pheno, 'se'])
+        z_res.loc[pheno, 'z'] = z
+        z_res.loc[pheno, 'p'] = zp
+    for pheno in g1_logit_res.index:
+        z, zp = z_test(g1_logit_res.loc[pheno, 'b'],
+                       g2_logit_res.loc[pheno, 'b'],
+                       g1_logit_res.loc[pheno, 'se'],
+                       g2_logit_res.loc[pheno, 'se'])
+        z_res.loc[pheno, 'z'] = z
+        z_res.loc[pheno, 'p'] = zp
+    # correction for multiple testing
+    if signif == 'bonferroni':
+        z_res['p_corr'] = z_res['p'] * (len(g1_ols_res) + len(g1_logit_res))
+    elif signif == 'fdr':
+        _, p_fdr = fdrcorrection(z_res['p'])
+        z_res['p_corr'] = p_fdr
+    # save z-test results
+    z_res.to_csv(outdir + f'disease_{outname}_z_results.csv')
+
+    # order diseases/risk factors by effect size (ols and logit separately)
+    def sort_phenos_by_effect(res_df):
+        phenos = res_df.index.unique()
+        highest_b = pd.DataFrame(index=phenos, columns=['b'])
+        for pheno in phenos:
+            p_res = res_df.loc[res_df.index == pheno]
+            if len(p_res) > 1:
+                p_res = p_res.loc[p_res['b'].abs() == p_res['b'].abs().max()]
+            # highest abs(b) for this phenotype
+            highest_b.loc[pheno] = p_res.iloc[0][['b']]
+        highest_b = highest_b.sort_values(by='b', ascending=True)
+        i_list = highest_b.index.tolist()
+        return i_list
+    ols_res = pd.concat([g1_ols_res, g2_ols_res], axis=0)
+    logit_res = pd.concat([g1_logit_res, g2_logit_res], axis=0)
+    ols_i_list = sort_phenos_by_effect(ols_res)
+    logit_i_list = sort_phenos_by_effect(logit_res)
+    
+    # p-values correction for multiple testing
+    n_rf = len(ols_res) + len(logit_res)
+    res_list = [g1_ols_res, g2_ols_res, g1_logit_res, g2_logit_res]
+    if signif == 'bonferroni':
+        for res in res_list:
+            res['p_corr'] = res['p'] * n_rf
+    elif signif == 'fdr':
+        all_p = pd.concat([g1_ols_res['p'], g2_ols_res['p'], g1_logit_res['p'], g2_logit_res['p']])
+        _, p_fdr = fdrcorrection(all_p)
+        g1_ols_res['p_corr'] = p_fdr[:len(g1_ols_res)]
+        g2_ols_res['p_corr'] = p_fdr[len(g1_ols_res):len(g1_ols_res)+len(g2_ols_res)]
+        g1_logit_res['p_corr'] = p_fdr[len(g1_ols_res)+len(g2_ols_res):len(g1_ols_res)+len(g2_ols_res)+len(g1_logit_res)]
+        g2_logit_res['p_corr'] = p_fdr[len(g1_ols_res)+len(g2_ols_res)+len(g1_logit_res):]
+    
+    # plot
+    fig, ax = plt.subplots(1, 2, figsize=(12, max(len(ols_i_list), len(logit_i_list)) * 0.5))
+
+    # OLS subplot
+    for i, pheno in enumerate(ols_i_list):
+        # group 1 effect size
+        b1 = g1_ols_res.loc[pheno, 'b']
+        p1 = g1_ols_res.loc[pheno, 'p_corr']
+        ci_lo1 = g1_ols_res.loc[pheno, 'ci_lo']
+        ci_hi1 = g1_ols_res.loc[pheno, 'ci_hi']
+        if p1 < 0.05:
+            ax[0].scatter(b1, i+v_offset, marker='^', color='tab:orange', s=26)
+            ax[0].plot([ci_lo1, ci_hi1], [i+v_offset, i+v_offset], color='tab:orange', lw=1)
+        else:
+            ax[0].scatter(b1, i+v_offset, marker='^', color='white', edgecolor='tab:orange', s=26)
+            ax[0].plot([ci_lo1, ci_hi1], [i+v_offset, i+v_offset], color='tab:orange', lw=1, linestyle='--')
+        # group 2 effect size
+        b2 = g2_ols_res.loc[pheno, 'b']
+        p2 = g2_ols_res.loc[pheno, 'p_corr']
+        ci_lo2 = g2_ols_res.loc[pheno, 'ci_lo']
+        ci_hi2 = g2_ols_res.loc[pheno, 'ci_hi']
+        if p2 < 0.05:
+            ax[0].scatter(b2, i, marker='o', color='crimson', s=32)
+            ax[0].plot([ci_lo2, ci_hi2], [i, i], color='crimson', lw=1)
+        else:
+            ax[0].scatter(b2, i, marker='o', color='white', edgecolor='crimson', s=32)
+            ax[0].plot([ci_lo2, ci_hi2], [i, i], color='crimson', lw=1, linestyle='--')
+        # asterisk and vertical dashed line if z-test significant
+        if pheno in z_res.index and z_res.loc[pheno, 'p'] < 0.05:
+            h_offset = 0.006
+            ax[0].text(max(ci_hi1,ci_hi2)+h_offset, i+0.08, '*', fontsize=fontsize, color='black', ha='left', va='center')#, fontweight='bold')
+            ax[0].plot([max(ci_hi1,ci_hi2)+h_offset-0.003, max(ci_hi1,ci_hi2)+h_offset-0.003], [i-0.05, i+0.35], color='black', lw=1, linestyle='--', alpha=0.5)
+        # male effect size
+        if pheno in m_ols_res.index:
+            bm = m_ols_res.loc[pheno, 'b']
+            pm = fdr_p_res.loc[pheno, 'p_fdr_male']
+            ci_lom = m_ols_res.loc[pheno, 'ci_lo']
+            ci_him = m_ols_res.loc[pheno, 'ci_hi']
+            if pm < 0.05:
+                ax[0].scatter(bm, i-v_offset, marker='s', color='tab:blue', s=20) # original size was 26
+                ax[0].plot([ci_lom, ci_him], [i-v_offset, i-v_offset], color='tab:blue', lw=1)
+            else:
+                ax[0].scatter(bm, i-v_offset, marker='s', color='white', edgecolor='tab:blue', s=20)
+                ax[0].plot([ci_lom, ci_him], [i-v_offset, i-v_offset], color='tab:blue', lw=1, linestyle='--')
+    
+    ax[0].set_xlabel('Standardized \u03B2', fontsize=fontsize)    
+    ax[0].set_xticks(np.arange(-0.05, 0.1, 0.05))
+    ax[0].set_xticklabels(np.round(np.arange(-0.05, 0.1, 0.05), 2), fontsize=fontsize)
+    ax[0].set_yticks(range(len(ols_i_list)))
+    ax[0].set_yticklabels([LABEL_DICT[pheno] for pheno in ols_i_list], fontsize=fontsize)
+    ax[0].axvline(0, color='black', lw=1, alpha=0.6)
+    ax[0].set_ylim(-0.5, len(ols_i_list) - 0.5)
+    ax[0].grid(True, linestyle='--', alpha=0.6)
+
+    # logit subplot
+    for i, pheno in enumerate(logit_i_list):
+        # group 1 effect size
+        b1 = g1_logit_res.loc[pheno, 'b']
+        p1 = g1_logit_res.loc[pheno, 'p_corr']
+        ci_lo1 = g1_logit_res.loc[pheno, 'ci_lo']
+        ci_hi1 = g1_logit_res.loc[pheno, 'ci_hi']
+        if p1 < 0.05:
+            ax[1].scatter(b1, i+v_offset, marker='^', color='tab:orange', s=26)
+            ax[1].plot([ci_lo1, ci_hi1], [i+v_offset, i+v_offset], color='tab:orange', lw=1)
+        else:
+            ax[1].scatter(b1, i+v_offset, marker='^', color='white', edgecolor='tab:orange', s=26)
+            ax[1].plot([ci_lo1, ci_hi1], [i+v_offset, i+v_offset], color='tab:orange', lw=1, linestyle='--')
+        # group 2 effect size
+        b2 = g2_logit_res.loc[pheno, 'b']
+        p2 = g2_logit_res.loc[pheno, 'p_corr']
+        ci_lo2 = g2_logit_res.loc[pheno, 'ci_lo']
+        ci_hi2 = g2_logit_res.loc[pheno, 'ci_hi']
+        if p2 < 0.05:
+            ax[1].scatter(b2, i, marker='o', color='crimson', s=32)
+            ax[1].plot([ci_lo2, ci_hi2], [i, i], color='crimson', lw=1)
+        else:
+            ax[1].scatter(b2, i, marker='o', color='white', edgecolor='crimson', s=32)
+            ax[1].plot([ci_lo2, ci_hi2], [i, i], color='crimson', lw=1, linestyle='--')
+        # asterisk and vertical dashed line if z-test significant
+        if pheno in z_res.index and z_res.loc[pheno, 'p'] < 0.05:
+            h_offset = 0.1
+            ax[1].text(max(ci_hi1,ci_hi2)+h_offset, i+0.08, '*', fontsize=fontsize, color='black', ha='left', va='center')#, fontweight='bold')
+            ax[1].plot([max(ci_hi1,ci_hi2)+h_offset-0.03, max(ci_hi1,ci_hi2)+h_offset-0.03], [i-0.05, i+0.35], color='black', lw=1, linestyle='--', alpha=0.5)
+        # male effect size
+        if pheno in m_logit_res.index:
+            bm = m_logit_res.loc[pheno, 'b']
+            pm = fdr_p_res.loc[pheno, 'p_fdr_male']
+            ci_lom = m_logit_res.loc[pheno, 'ci_lo']
+            ci_him = m_logit_res.loc[pheno, 'ci_hi']
+            if pm < 0.05:
+                ax[1].scatter(bm, i-v_offset, marker='s', color='tab:blue', s=20)
+                ax[1].plot([ci_lom, ci_him], [i-v_offset, i-v_offset], color='tab:blue', lw=1)
+            else:
+                ax[1].scatter(bm, i-v_offset, marker='s', color='white', edgecolor='tab:blue', s=20)
+                ax[1].plot([ci_lom, ci_him], [i-v_offset, i-v_offset], color='tab:blue', lw=1, linestyle='--')
+
+    ax[1].set_xlabel('Odds ratio', fontsize=fontsize)
+    ax[1].set_xticks(np.arange(0.5, 3.5, 0.5))
+    ax[1].set_xticklabels(np.round(np.arange(0.5, 3.5, 0.5), 1), fontsize=fontsize) 
+    ax[1].set_yticks(range(len(logit_i_list)))
+    ax[1].set_yticklabels([LABEL_DICT[pheno] for pheno in logit_i_list], fontsize=fontsize)
+    ax[1].axvline(1, color='black', lw=1, alpha=0.6)
+    ax[1].set_xlim(0.5, 3.5)
+    ax[1].set_ylim(-0.5, len(logit_i_list) - 0.5)
+    ax[1].grid(True, linestyle='--', alpha=0.6)
+    # legend for colors and significance markers
+    g1_sig = mlines.Line2D([], [], color='tab:orange', marker='^', linestyle='-', markersize=8, label='Female '+group_labels[0]+r' $p_{FDR}$<0.05')
+    g2_sig = mlines.Line2D([], [], color='crimson', marker='o', linestyle='-', markersize=8, label='Female '+group_labels[1]+r' $p_{FDR}$<0.05')
+    g1_nonsig = mlines.Line2D([], [], color='tab:orange', marker='^', linestyle='--', markerfacecolor='none', markersize=8, label='Female '+group_labels[0]+r' $p_{FDR}$≥0.05')
+    g2_nonsig = mlines.Line2D([], [], color='crimson', marker='o', linestyle='--', markerfacecolor='none', markersize=8, label='Female '+group_labels[1]+r' $p_{FDR}$≥0.05')
+    m_sig = mlines.Line2D([], [], color='tab:blue', marker='s', linestyle='-', markersize=8, label=r'Male $p_{FDR}$<0.05')
+    m_nonsig = mlines.Line2D([], [], color='tab:blue', marker='s', linestyle='--', markerfacecolor='none', markersize=8, label=r'Male $p_{FDR}$≥0.05')
+    asterisk = mpatches.Patch(color='none', label=r'* Z-test $p$<0.05')
+    fig.legend(handles=[g1_sig, g2_sig, m_sig, g1_nonsig, g2_nonsig, m_nonsig, asterisk], loc='lower right', bbox_to_anchor=(0.99, 0.065), frameon=True, fontsize=11)
+    plt.tight_layout()
+    fig.savefig(f'{outdir}f_strat_{outname}_ols_logit_effects_hbar.jpg', dpi=300)
+    print(f'Plot saved to {outdir}f_strat_{outname}_ols_logit_effects_hbar.jpg')
+    plt.close()
 
 if __name__ == "__main__":
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
@@ -697,5 +911,60 @@ if __name__ == "__main__":
         OUTDIR+'disease_logit_m2_male.csv',
         OUTDIR
         )
+    
+    # Female stratified analysis
+    df = pd.read_csv(f'{DATADIR}disease_assoc_imputed_simple_female.csv')
+    # stratified by age
+    df_y = df[df['age']<55]
+    print(f'Younger group size: {len(df_y)}')
+    df_o = df[df['age']>=55]
+    print(f'Older group size: {len(df_o)}')
+    # stratified by menopause status
+    df_pre = df[df['had_menopause']==0]
+    print(f'Premenopausal group size: {len(df_pre)}')
+    df_post = df[df['had_menopause']==1]
+    print(f'Postmenopausal group size: {len(df_post)}')
+    # define covariates, continuous and binary outcomes
+    m1_cov = ['age_z', 'age2_z', 'height_z', 'height2_z', 'ethnicity_w', 'genetic_pca_p22009_1', 'genetic_pca_p22009_2', 'genetic_pca_p22009_3', 'genetic_pca_p22009_4', 'genetic_pca_p22009_5', 'genetic_pca_p22009_6', 'genetic_pca_p22009_7', 'genetic_pca_p22009_8', 'genetic_pca_p22009_9', 'genetic_pca_p22009_10']
+    m2_cov = m1_cov + ['edu_cat', 'income_cat', 'townsend_z']
+    con_var = [col for col in df.columns if col.endswith('_z') and col not in m2_cov+['delta_cole_z', 'testosterone_z', 'cholesterol_z', 'sbp_z', 'dbp_z', 'hdl_z', 'ldl_z', 'triglycerides_z', 'age_menopause_z']]
+    bin_var = [rf for rf in BIN_VAR_ALL if rf not in ['med_hrt', 'med_contr', 'had_menopause']]
+    # how to name the result file
+    res_names = ['younger', 'older', 'premeno', 'postmeno']
+    # linear models
+    for i, data in enumerate([df_y, df_o, df_pre, df_post]):
+        # continuous outcomes
+        _, _, m2_res = run_ols_models(data, m1_cov, m2_cov, con_var)
+        m2_res.to_csv(f'{OUTDIR}disease_ols_m2_f_{res_names[i]}.csv', index=True)
+        # binary outcomes
+        _, _, m2_res = run_logit_models(data, m1_cov, m2_cov, bin_var)
+        m2_res.to_csv(f'{OUTDIR}disease_logit_m2_f_{res_names[i]}.csv', index=True)
+    
+    female_strat_hbar_effects(
+        OUTDIR+'disease_ols_m2_f_younger.csv',
+        OUTDIR+'disease_ols_m2_f_older.csv',
+        OUTDIR+'disease_ols_m2_male.csv',
+        OUTDIR+'disease_logit_m2_f_younger.csv',
+        OUTDIR+'disease_logit_m2_f_older.csv',
+        OUTDIR+'disease_logit_m2_male.csv',
+        OUTDIR+'disease_m2_fdr_pvals.csv',
+        OUTDIR,
+        'younger_older',
+        ['<55 years', '\u226555 years']
+    )
+
+    female_strat_hbar_effects(
+        OUTDIR+'disease_ols_m2_f_premeno.csv',
+        OUTDIR+'disease_ols_m2_f_postmeno.csv',
+        OUTDIR+'disease_ols_m2_male.csv',
+        OUTDIR+'disease_logit_m2_f_premeno.csv',
+        OUTDIR+'disease_logit_m2_f_postmeno.csv',
+        OUTDIR+'disease_logit_m2_male.csv',
+        OUTDIR+'disease_m2_fdr_pvals.csv',
+        OUTDIR,
+        'pre_post_meno',
+        ['premen.', 'postmen.']
+    )
+
 
     print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
