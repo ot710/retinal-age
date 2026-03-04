@@ -63,7 +63,7 @@ df_f <- read.csv(file = file.path(wd, "data_updated", "surv_data_female.csv"), s
 df_m <- read.csv(file = file.path(wd, "data_updated", "surv_data_male.csv"), stringsAsFactors = FALSE)
 
 # Framingham covariates + SES (avoiding multicollinearity between covariates)
-cox_covars_b <- "sex_m + age_z + height_z + ethnicity_w  + townsend_z + income_cat + edu_cat + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
+cox_covars_b <- "sex_m + age_z + height_z + ethnicity_w + townsend_z + income_cat + edu_cat + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
 cox_covars_f <- "age_z + height_z + ethnicity_w + townsend_z + income_cat + edu_cat + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
 cox_covars_m <- "age_z + height_z + ethnicity_w + townsend_z + income_cat + edu_cat + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
 OUT_NAME = "surv_full_cov_results"
@@ -404,6 +404,108 @@ run_surv_analysis <- function(data, outcome_col, n_quantiles = 2, sex = NULL) {
     "ΔC = %.4f (95%% CI %.4f–%.4f), p = %.4g\n",
     delta_hat, ci[1], ci[2], pval
   ))
+  
+  # ------ COMPARISON BETWEEN IDP AND OTHER PREDICTORS ------
+  # list of variables to compare
+  vars <- c("idp_z", unlist(strsplit(cox_covars, " + ", fixed = TRUE)))
+  
+  # remove missing variables (same sample for all compared models)
+  df_comp <- df %>%
+    select(all_of(vars), fup_time, event) %>%
+    drop_na()
+  
+  # null model and its log-likelihood
+  uva_null <- coxph(Surv(fup_time, event) ~ 1, data = df_comp)
+  ll_null  <- as.numeric(logLik(uva_null))
+  # full model's log likelihood
+  ll_full  <- as.numeric(logLik(mva))
+  
+  results <- data.frame(
+    variable = vars,
+    chisq_uva = NA,
+    chisq_mva = NA,
+    df_uva = NA,
+    df_mva = NA,
+    p_uva = NA,
+    p_mva = NA
+  )
+  
+  # loop across variables
+  for (i in seq_along(vars)) {
+    v <- vars[i]
+    
+    ### --- UNIVARIATE MODEL --- ###
+    uva_formula <- as.formula(
+      paste("Surv(fup_time, event) ~", v)
+    )
+    
+    uva_v <- coxph(uva_formula, data = df_comp)
+    ll_uva <- as.numeric(logLik(uva_v))
+    
+    chisq_uva <- 2 * (ll_uva - ll_null)
+    df_uva <- attr(logLik(uva_v), "df") - attr(logLik(uva_null), "df")
+    p_uva <- pchisq(chisq_uva, df_uva, lower.tail = FALSE)
+    
+    ### --- LEAVE-ONE-OUT MULTIVARIATE MODEL --- ###
+    vars_minus_v <- setdiff(vars, v)
+    
+    mva_minus_formula <- as.formula(
+      paste("Surv(fup_time, event) ~", paste(vars_minus_v, collapse = " + "))
+    )
+    
+    mva_minus <- coxph(mva_minus_formula, data = df_comp)
+    ll_minus <- as.numeric(logLik(mva_minus))
+    
+    chisq_mva <- 2 * (ll_full - ll_minus)
+    df_mva <- attr(logLik(mva), "df") - attr(logLik(mva_minus), "df")
+    p_mva <- pchisq(chisq_mva, df_mva, lower.tail = FALSE)
+    
+    # store results
+    results$chisq_uva[i] <- chisq_uva
+    results$chisq_mva[i] <- chisq_mva
+    results$df_uva[i] <- df_uva
+    results$df_mva[i] <- df_mva
+    results$p_uva[i] <- p_uva
+    results$p_mva[i] <- p_mva
+  }
+  
+  # convert to percent contribution
+  results$percent_uva <-
+    100 * results$chisq_uva / sum(results$chisq_uva)
+  results$percent_mva <-
+    100 * results$chisq_mva / sum(results$chisq_mva)
+  
+  # order variables by uni/multivariate contribution
+  results_uva <- results[order(results$chisq_uva, decreasing = TRUE), ]
+  results_mva <- results[order(results$chisq_mva, decreasing = TRUE), ]
+  
+  # plots
+  outfile <- file.path(wd, "plots", paste0("surv_", outcome_col, "_importance_", sex, ".jpg"))
+  jpeg(outfile, width = 4000, height = 2000, res = 300)
+  op <- par(no.readonly = TRUE)
+  par(mfrow = c(1,2), mar = c(8,4,3,1))
+  
+  # univariate importance
+  barplot(results_uva$percent_uva,
+          names.arg = results_uva$variable,
+          las = 2,
+          ylab = "Percent contribution (%)",
+          main = "Univariate importance")
+  
+  # multivariate importance
+  barplot(results_mva$percent_mva,
+          names.arg = results_mva$variable,
+          las = 2,
+          ylab = "Percent contribution (%)",
+          main = "Independent importance")
+  
+  par(op)
+  dev.off()
+  print(results)
+  
+  # order results by percent_mva and save as csv
+  results_ordered <- results[order(results$percent_mva, decreasing = TRUE), ]
+  write.csv(results_ordered, file = file.path(wd, "results", paste0("surv_", outcome_col, "_importance_", sex, ".csv")), row.names = FALSE)
   
   # Base results list
   results <- list(
