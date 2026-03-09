@@ -1,6 +1,7 @@
 '''
 Compute pairwise correlations between latents and tangible image features (TIFs) for each fold and plot a clustermap.
-To the right of the clustermap, show mean absolute correlation of each TIF with all latents and correlation of each TIF with age and RAG.
+To the right of the clustermap, show max and mean absolute correlation of each TIF with all latents 
+and correlation of each TIF with chronological age and RAG.
 
 Bash command:
 nice nohup python3.8 -u latent_tif_corr.py >> ./out/latent_tif_corr.out &
@@ -106,10 +107,14 @@ def latent_tif_clustermap(latent_df, tif_df, age_rag_tif_r_df, fold, tif_softwar
     print('Done')
     # compute the mean absolute correlation for each tif
     mean_abs_corr = pd.DataFrame(corr_matrix.abs().mean(axis=1), columns=['mean_r'], index=tifs)
-    # make annotation column
+    # max absolute correlation for each tif
+    max_abs_corr = pd.DataFrame(corr_matrix.abs().max(axis=1), columns=['max_r'], index=tifs)
+    # make annotation columns
     mean_abs_corr['mean_r_annot'] = mean_abs_corr['mean_r'].apply(lambda x: f'{x:.2f}' if x > 0.01 else '0.00')
-    # merge mean_abs_corr and age_rag_tif_r_df
-    heatmap_df = mean_abs_corr.merge(age_rag_tif_r_df, left_index=True, right_index=True, how='left')
+    max_abs_corr['max_r_annot'] = max_abs_corr['max_r'].apply(lambda x: f'{x:.2f}' if x > 0.01 else '0.00')
+    # merge min_, max_, mean_abs_corr and age_rag_tif_r_df
+    abs_corr = max_abs_corr.merge(mean_abs_corr, left_index=True, right_index=True, how='left')
+    heatmap_df = abs_corr.merge(age_rag_tif_r_df, left_index=True, right_index=True, how='left')
     # y labels for clustermap
     ylabels_dict = {
         'intensity_std': 'Intensity SD',
@@ -138,7 +143,7 @@ def latent_tif_clustermap(latent_df, tif_df, age_rag_tif_r_df, fold, tif_softwar
         'blue_std': 'Blue channel SD'
         }
     # Shared normalization
-    norm = colors.Normalize(vmin=-0.4, vmax=0.4)
+    norm = colors.Normalize(vmin=-0.5, vmax=0.5)
     cmap = 'seismic'
 
     # Subplot 1: clustermap
@@ -164,33 +169,33 @@ def latent_tif_clustermap(latent_df, tif_df, age_rag_tif_r_df, fold, tif_softwar
     g.ax_heatmap.set_yticklabels(yticklabels, rotation=0, fontsize=14)
     g.ax_heatmap.set_xlabel('Latent variables', fontsize=14)
 
-    # Adjust spacing: leave ~7/8 width for clustermap
-    g.fig.subplots_adjust(right=0.71)
+    # Adjust spacing: ~2/3 width for clustermap
+    g.fig.subplots_adjust(right=0.66)
 
     # Add second heatmap axes with shared y-axis
-    ax = g.fig.add_axes([0.89, 0.01, 0.12, 0.882]) # [left, bottom, width, height]
+    ax = g.fig.add_axes([0.84, 0.01, 0.17, 0.882]) # [left, bottom, width, height]
     sns.heatmap(
-        heatmap_df[['mean_r', 'age_r', 'rag_r']],
+        heatmap_df[['max_r', 'mean_r', 'age_r', 'rag_r']],
         cmap=cmap,
         norm=norm,
-        annot=heatmap_df[['mean_r_annot', 'age_r_annot', 'rag_r_annot']],
+        annot=heatmap_df[['max_r_annot', 'mean_r_annot', 'age_r_annot', 'rag_r_annot']],
         fmt='',
         ax=ax,
         cbar=False,
-        annot_kws={"fontsize": 13}
+        annot_kws={'fontsize': 13}
     )
 
     # Remove the leftover colorbar axes
-    if hasattr(g, "ax_cbar"):
+    if hasattr(g, 'ax_cbar'):
         g.ax_cbar.remove()
 
     # Labels for second heatmap
     ax.set_ylabel('')  # hide redundant ylabel
-    ax.set_xticklabels(['Mean |r|', 'Age r', 'RAG r'], rotation=45, ha='right', fontsize=14)
+    ax.set_xticklabels(['Max |r|', 'Mean |r|', 'Age r', 'RAG r'], rotation=45, ha='right', fontsize=14)
     ax.set_yticklabels([]) 
 
     # Add colorbar above second heatmap
-    cax = g.fig.add_axes([0.73, 0.92, 0.27, 0.02])  # [left, bottom, width, height]
+    cax = g.fig.add_axes([0.68, 0.92, 0.32, 0.02])  # [left, bottom, width, height]
     sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
     sm.set_array([])  # needed for colorbar
     cbar = g.fig.colorbar(sm, cax=cax, orientation='horizontal')
