@@ -49,11 +49,11 @@ def compare_folds(fold_dirs, sex_group, out_name='fold_comparison'):
         df = compute_delta(df)
         print(f'Fold {i+1}')
         r, mae, r2, mean, std = delta_stats(df)
-        stats.append((i+1, r, mae, r2, mean, std))
+        stats.append((i+1, df.shape[0], r, mae, r2, mean, std))
     # Plot MAE with std as error bars
     fig, ax = plt.subplots()
     stats = np.array(stats)
-    ax.errorbar(stats[:, 0], stats[:, 2], yerr=stats[:, 5], fmt='o')
+    ax.errorbar(stats[:, 0], stats[:, 3], yerr=stats[:, 6], fmt='o')
     ax.set_title('MAE with std for each fold')
     ax.set_xlabel('Fold')
     ax.set_ylabel('MAE')
@@ -62,7 +62,8 @@ def compare_folds(fold_dirs, sex_group, out_name='fold_comparison'):
     plt.close()
     print(f'Fold MAE with std plot saved to plots/{sex_group}/{out_name}.png')
     # Save stats to csv
-    stats_df = pd.DataFrame(stats, columns=['fold', 'r', 'mae', 'r2', 'mean', 'std'])
+    stats_df = pd.DataFrame(stats, columns=['fold', 'n', 'r', 'mae', 'r2', 'mean', 'std'])
+    stats_df['n'] = stats_df['n'].astype(int)
     os.makedirs(f'results/{sex_group}/', exist_ok=True)
     stats_df.to_csv(f'results/{sex_group}/{out_name}.csv', index=False)
     print(f'Fold stats saved to results/{sex_group}/{out_name}.csv')
