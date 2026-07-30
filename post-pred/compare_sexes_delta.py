@@ -103,6 +103,9 @@ plt.legend(loc='lower right', fontsize=12)
 plt.tight_layout()
 fig.savefig('/NVME/decrypted/scratch/olga/retinal-age/post-pred/plots/both/female_younger_vs_older_deltas.jpg', dpi=300)
 print('Plot saved to /NVME/decrypted/scratch/olga/retinal-age/post-pred/plots/both/female_younger_vs_older_deltas.jpg')
+# save deltas to csv
+bc[['eid', 'sex', 'age_group', 'delta_cole']].to_csv('/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/female/younger_vs_older_deltas.csv', index=False)
+print('Deltas saved to /NVME/decrypted/scratch/olga/retinal-age/post-pred/results/female/younger_vs_older_deltas.csv')
 plt.close()
 
 # same stratified by menopause status
@@ -151,18 +154,10 @@ plt.legend(loc='lower right', fontsize=12)
 plt.tight_layout()
 fig.savefig('/NVME/decrypted/scratch/olga/retinal-age/post-pred/plots/both/female_pre_post_meno_deltas.jpg', dpi=300)
 print('Plot saved to /NVME/decrypted/scratch/olga/retinal-age/post-pred/plots/both/female_pre_post_meno_deltas.jpg')
+# save deltas to csv
+bc[['eid', 'sex', 'meno_group', 'delta_cole']].to_csv('/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/female/pre_post_meno_deltas.csv', index=False)
+print('Deltas saved to /NVME/decrypted/scratch/olga/retinal-age/post-pred/results/female/pre_post_meno_deltas.csv')
 plt.close()
-
-# # sanity check (REMOVE ONCE FINAL)
-# print('Mean RAG for males <55 years:', bc.loc[(bc['sex']=='Male') & (bc['true']<55), 'delta_cole'].mean())
-# print('Mean RAG for males >=55 years:', bc.loc[(bc['sex']=='Male') & (bc['true']>=55), 'delta_cole'].mean())
-# print('Mean RAG for all males:', bc.loc[bc['sex']=='Male', 'delta_cole'].mean())
-# print('Mean RAG for females <55 years:', bc.loc[(bc['sex']=='Female') & (bc['true']<55), 'delta_cole'].mean())
-# print('Mean RAG for females >=55 years:', bc.loc[(bc['sex']=='Female') & (bc['true']>=55), 'delta_cole'].mean())
-# print('Mean RAG for all females:', bc.loc[bc['sex']=='Female', 'delta_cole'].mean())
-# print('Correlation between age and delta_cole in males:', bc.loc[bc['sex']=='Male', ['true', 'delta_cole']].corr().iloc[0,1])
-# print('Correlation between age and delta_cole in females:', bc.loc[bc['sex']=='Female', ['true', 'delta_cole']].corr().iloc[0,1])
-# print('Global correlation between age and delta_cole:', bc[['true', 'delta_cole']].corr().iloc[0,1])
 
 # same comparisons after regressing out height from age deltas
 # load df with height
@@ -212,6 +207,9 @@ plt.legend(loc='lower right', fontsize=12)
 plt.tight_layout()
 fig.savefig('/NVME/decrypted/scratch/olga/retinal-age/post-pred/plots/both/female_vs_male_deltas_reg_out_height.jpg', dpi=300)
 print('Plot saved to /NVME/decrypted/scratch/olga/retinal-age/post-pred/plots/both/female_vs_male_deltas_reg_out_height.jpg')
+# save residuals to csv
+bc[['eid', 'sex', 'height', 'delta_res', 'delta_cole_res']].to_csv('/NVME/decrypted/scratch/olga/retinal-age/post-pred/results/both/delta_res_delta_cole_res.csv', index=False)
+print('Residuals saved to /NVME/decrypted/scratch/olga/retinal-age/post-pred/results/both/delta_res_delta_cole_res.csv')
 plt.close()
 
 # boxplot deltas younger vs older females (and males for reference)
@@ -272,8 +270,8 @@ for pr, pair in enumerate([['Female premen.', 'Female postmen.'],
         ax.annotate('*', xy=((pr-1)/7.6, line_ycoords[pr][0]+0.5), ha='center', va='center', color='black', fontsize=12, weight='bold')
         ax.plot(line_xcoords[pr], line_ycoords[pr], color='black', lw=1)
 plt.ylim(-30, 30)
-plt.title('Combined model, corrected for age bias', fontsize=14)
-plt.ylabel('Retinal age gap (years)', fontsize=12)
+plt.title('Combined model, corrected, regressing out height', fontsize=14)
+plt.ylabel('Retinal age gap ~ height residuals', fontsize=12)
 plt.legend(loc='lower right', fontsize=12)
 plt.tight_layout()
 fig.savefig('/NVME/decrypted/scratch/olga/retinal-age/post-pred/plots/both/female_pre_post_meno_deltas_reg_out_height.jpg', dpi=300)
