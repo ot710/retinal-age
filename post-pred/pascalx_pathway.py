@@ -21,8 +21,9 @@ import pandas as pd
 
 print(f'Phenotypes to score: {cfg.gwas}')
 os.makedirs(cfg.out_dir, exist_ok = True)
+ptw_annot = cfg.pathway_file.split('/')[-1].split('.')[-5]
 for g in cfg.gwas:
-    if not os.path.exists(f'{cfg.out_dir}{g}{cfg.out_sfx}__pathway_results.csv'):
+    if not os.path.exists(f'{cfg.out_dir}{g}{cfg.out_sfx}__{ptw_annot}__pathway_results.csv'):
         print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
 
         # Load genescorer
@@ -57,7 +58,6 @@ for g in cfg.gwas:
         print('Loading complete')
 
         # Chi2rank pathway scoring
-        ptw_annot = cfg.pathway_file.split('/')[-1].split('.')[-5]
         print(f'Scoring pathways based on {ptw_annot} annotations')
         P = pathway.chi2rank(Scorer, fuse=True)
         M = P.load_modules(cfg.pathway_file, ncol=cfg.pathway_ncol, fcol=2)
@@ -77,6 +77,3 @@ for g in cfg.gwas:
         if os.path.exists(txt_file): os.remove(txt_file)
 
         print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '\n')
-
-
-
