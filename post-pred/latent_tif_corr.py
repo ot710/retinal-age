@@ -19,6 +19,13 @@ sys.path.append('/NVME/decrypted/scratch/olga/retinal-age/from-images/retfound')
 import latent_compare as lc
 import datetime
 
+# publication fonts: prefer Arial, fall back to metric-compatible Liberation Sans;
+# keep text editable (not outlined) in vector (PDF/PS) output
+plt.rcParams['font.family'] = 'sans-serif'
+plt.rcParams['font.sans-serif'] = ['Arial', 'Liberation Sans', 'Nimbus Sans', 'DejaVu Sans']
+plt.rcParams['pdf.fonttype'] = 42
+plt.rcParams['ps.fonttype'] = 42
+
 
 def merge_test_sets_from_models(latent_files, m_sets):
     """
@@ -146,6 +153,11 @@ def latent_tif_clustermap(latent_df, tif_df, age_rag_tif_r_df, fold, tif_softwar
     norm = colors.Normalize(vmin=-0.5, vmax=0.5)
     cmap = 'seismic'
 
+    # publication styling (matches figures 2 and 3)
+    mm = 1 / 25.4
+    text_fs = 7       # all text: axes, ticks, colorbar, annotations
+    spine_lw = 0.5    # axes / contour line width
+
     # Subplot 1: clustermap
     kws = dict(cbar=False)
     g = sns.clustermap(
@@ -153,7 +165,7 @@ def latent_tif_clustermap(latent_df, tif_df, age_rag_tif_r_df, fold, tif_softwar
         cmap=cmap,
         norm=norm,
         metric='correlation',
-        figsize=(14, 16),
+        figsize=(180 * mm, 210 * mm),
         xticklabels=False,
         dendrogram_ratio=0.1,
         **kws
@@ -166,14 +178,15 @@ def latent_tif_clustermap(latent_df, tif_df, age_rag_tif_r_df, fold, tif_softwar
     # Relabel yticklabels
     for i, y in enumerate(yticklabels):
         yticklabels[i] = f'{ylabels_dict[y.get_text()]}'
-    g.ax_heatmap.set_yticklabels(yticklabels, rotation=0, fontsize=14)
-    g.ax_heatmap.set_xlabel('Latent variables', fontsize=14)
+    g.ax_heatmap.set_yticklabels(yticklabels, rotation=0, fontsize=text_fs)
+    g.ax_heatmap.set_xlabel('Latent variables', fontsize=text_fs)
+    g.ax_heatmap.tick_params(width=spine_lw)
 
     # Adjust spacing: ~2/3 width for clustermap
     g.fig.subplots_adjust(right=0.66)
 
     # Add second heatmap axes with shared y-axis
-    ax = g.fig.add_axes([0.84, 0.01, 0.17, 0.882]) # [left, bottom, width, height]
+    ax = g.fig.add_axes([0.84, 0.018, 0.17, 0.867]) # [left, bottom, width, height]
     sns.heatmap(
         heatmap_df[['max_r', 'mean_r', 'age_r', 'rag_r']],
         cmap=cmap,
@@ -182,7 +195,7 @@ def latent_tif_clustermap(latent_df, tif_df, age_rag_tif_r_df, fold, tif_softwar
         fmt='',
         ax=ax,
         cbar=False,
-        annot_kws={'fontsize': 13}
+        annot_kws={'fontsize': text_fs}
     )
 
     # Remove the leftover colorbar axes
@@ -191,21 +204,29 @@ def latent_tif_clustermap(latent_df, tif_df, age_rag_tif_r_df, fold, tif_softwar
 
     # Labels for second heatmap
     ax.set_ylabel('')  # hide redundant ylabel
-    ax.set_xticklabels(['Max |r|', 'Mean |r|', 'Age r', 'RAG r'], rotation=45, ha='right', fontsize=14)
-    ax.set_yticklabels([]) 
+    ax.set_xticklabels(['Max |r|', 'Mean |r|', 'Age r', 'RAG r'], rotation=45, ha='right', fontsize=text_fs)
+    ax.set_yticklabels([])
+    ax.tick_params(width=spine_lw)
+    # thinner contours to match figures 2 and 3
+    for _ax in [g.ax_heatmap, ax]:
+        for spine in _ax.spines.values():
+            spine.set_linewidth(spine_lw)
 
     # Add colorbar above second heatmap
     cax = g.fig.add_axes([0.68, 0.92, 0.32, 0.02])  # [left, bottom, width, height]
     sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
     sm.set_array([])  # needed for colorbar
     cbar = g.fig.colorbar(sm, cax=cax, orientation='horizontal')
-    cbar.set_label('Pearson r', fontsize=14, labelpad=10, x=0.5)  # move label on top
+    cbar.set_label('Pearson r', fontsize=text_fs, labelpad=10, x=0.5)  # move label on top
     cbar.ax.xaxis.set_label_position('top')  # explicitly set position
+    cbar.ax.tick_params(labelsize=text_fs, width=spine_lw)
+    cbar.outline.set_linewidth(spine_lw)
 
-    # Save
+    # Save (two identical exports: editable vector PDF + raster JPG)
     os.makedirs(out_dir, exist_ok=True)
-    g.fig.savefig(f'{out_dir}latent_tif_clustermap_fold{fold}.jpg', dpi=300, bbox_inches='tight')
-    print(f'Clustermap for fold {fold} saved to {out_dir}latent_tif_clustermap_fold{fold}.jpg')
+    for ext in ['pdf', 'jpg']:
+        g.fig.savefig(f'{out_dir}latent_tif_clustermap_fold{fold}.{ext}', dpi=300, bbox_inches='tight')
+        print(f'Clustermap for fold {fold} saved to {out_dir}latent_tif_clustermap_fold{fold}.{ext}')
 
 
 if __name__ == '__main__':

@@ -15,9 +15,18 @@ import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 import matplotlib.lines as mlines
+from matplotlib.legend_handler import HandlerBase
+from matplotlib.text import Text
 import statsmodels.api as sm
 from statsmodels.stats.multitest import fdrcorrection
 from scipy.stats import norm, chi2
+
+# publication fonts: prefer Arial, fall back to metric-compatible Liberation Sans;
+# keep text editable (not outlined) in vector (PDF/PS) output
+plt.rcParams['font.family'] = 'sans-serif'
+plt.rcParams['font.sans-serif'] = ['Arial', 'Liberation Sans', 'Nimbus Sans', 'DejaVu Sans']
+plt.rcParams['pdf.fonttype'] = 42
+plt.rcParams['ps.fonttype'] = 42
 
 # labels for plotting
 LABEL_DICT = {
@@ -67,59 +76,20 @@ LABEL_DICT = {
     'had_children': 'Had children'
     }
 
-# labels for supplementary figures
-SUPP_FIG_LABEL_DICT = {
-    'cholesterol_z': 'Cholesterol (raw)',
-    'hdl_z': 'HDL (raw)', 
-    'ldl_z': 'LDL (raw)', 
-    'cholesterol_adj_z': 'Cholesterol (med. adj.)',
-    'hdl_adj_z': 'HDL (med. adj.)',
-    'ldl_adj_z': 'LDL (med. adj.)',
-    'testosterone_z': 'Testosterone', 
-    'age_menopause_z': 'Age menopause',
-    'glucose_z': 'Glucose', 
-    'hba1c_z': 'HbA1c', 
-    'triglycerides_z': 'Triglycerides (raw)', 
-    'triglycerides_adj_z': 'Triglycerides (med. adj.)',
-    'log_pack_years_z': 'Pack-years', 
-    'sleep_duration_z': 'Sleep duration', 
-    'bmi_z': 'BMI', 
-    'sbp_z': 'SBP (raw)', 
-    'dbp_z': 'DBP (raw)', 
-    'sbp_adj_z': 'SBP (med. adj.)',
-    'dbp_adj_z': 'DBP (med. adj.)',
-    'whr_z': 'WHR',
-    'crp_z': 'CRP',
-    'nlr_z': 'NLR',
-    'leukocyte_z': 'Leukocytes',
-    'igf1_z': 'IGF-1',
-    'telomere_z': 'Telomere length',
-    'reasoning_z': 'Reasoning',
-    'reaction_time_z': 'Reaction time',
-    'vo2max_z': 'VO2max',
-    'med_chol': 'Cholesterol med.', 
-    'med_bp': 'BP med.', 
-    'med_diab': 'Diabetes med.',
-    'med_hrt': 'HRT med.',
-    'med_contr': 'Contraceptive med.',
-    'dyslipidemia': 'Dyslipidemia',
-    'hypertension': 'Hypertension',
-    'diabetes': 'Diabetes',
-    'cancer_doc': 'Cancer',
-    'cataract_surgery': 'Cataract surgery',
-    'cataract': 'Cataract',
-    'glaucoma': 'Glaucoma',
-    'md': 'Macular deg.',
-    'smoking_cur_vs_nev': 'Smoking: current',
-    'smoking_pre_vs_nev': 'Smoking: previous',
-    'alcohol_reg_vs_nev': 'Alcohol: regular',
-    'alcohol_occ_vs_nev': 'Alcohol: occasional',
-    'metabolic_syndrome': 'Metabolic syndrome',
-    'visual_mem': 'Visual memory',
-    'prospective_mem': 'Prospective memory',
-    'had_menopause': 'Postmenopausal',
-    'had_children': 'Had children'
-    }
+
+class _AsteriskHandler(HandlerBase):
+    '''Draw a real "*" glyph as a legend handle, sized independently of the label.'''
+    def __init__(self, fontsize, color='black', **kwargs):
+        self._fontsize = fontsize
+        self._color = color
+        super().__init__(**kwargs)
+
+    def create_artists(self, legend, orig_handle, xdescent, ydescent, width, height, fontsize, trans):
+        star = Text(width / 2. - xdescent, height / 2. - ydescent, '*',
+                    fontsize=self._fontsize, color=self._color, ha='center', va='center')
+        star.set_transform(trans)
+        return [star]
+
 
 def z_test(b1, b2, se1, se2):
     # z test for difference in means
@@ -255,8 +225,7 @@ def plot_hbar_effects(m_res, m_type, model, sex, outdir, supp_fig=False, signif=
             ax.scatter(b, i, marker='o', color='white', edgecolor='black')
         ax.plot([ci_lo, ci_hi], [i, i], color='black', lw=1)
     ax.set_yticks(range(n_rf))
-    if supp_fig: label_dict = SUPP_FIG_LABEL_DICT
-    else: label_dict = LABEL_DICT
+    label_dict = LABEL_DICT
     ax.set_yticklabels([label_dict[pheno] for pheno in m_res.index])
     if m_type == 'ols':
         ax.set_xlabel('Standardized \u03B2')
@@ -279,120 +248,10 @@ def plot_hbar_effects(m_res, m_type, model, sex, outdir, supp_fig=False, signif=
         fig.savefig(f'{outdir}disease_{m_type}_{model}_{sex}.jpg', dpi=300)
         print(f'Plot saved to {outdir}disease_{m_type}_{model}_{sex}.jpg')
     plt.close()
-    
-
-# plot both, females, and males on the same figure
-def combined_sexes_hbar_effects(b_res_path, f_res_path, m_res_path, m_type, signif, outdir, supp_fig=False, v_offset=0.22):
-    '''
-    Plot sorted effects with horizontal error bars, showing all sex groups on the same figure.
-    'm_type' -- 'ols' or 'logit'
-    'signif' -- 'bonferroni', 'fdr' or None (uncorrected)
-    '''
-    # read results
-    b_res = pd.read_csv(b_res_path, index_col=0)
-    f_res = pd.read_csv(f_res_path, index_col=0)
-    m_res = pd.read_csv(m_res_path, index_col=0)
-
-    # concatenate and sort by effect size
-    all_res = pd.concat([b_res, f_res, m_res], axis=0)
-    phenos = all_res.index.unique()
-    highest_b = pd.DataFrame(index=phenos, columns=['b'])
-    for pheno in phenos:
-        p_res = all_res.loc[all_res.index == pheno]
-        if len(p_res) > 1:
-            p_res = p_res.loc[p_res['b'].abs() == p_res['b'].abs().max()]
-        highest_b.loc[pheno] = p_res.iloc[0][['b']]
-    highest_b = highest_b.sort_values(by='b', ascending=True)
-    i_list = highest_b.index.tolist()
-
-    # correction for multiple testing (n risk factors by sex groups)
-    n_rf = len(b_res) + len(f_res) + len(m_res)
-    if signif == 'bonferroni':
-        b_res['p_corr'] = b_res['p'] * n_rf
-        f_res['p_corr'] = f_res['p'] * n_rf
-        m_res['p_corr'] = m_res['p'] * n_rf
-    elif signif == 'fdr':
-        all_p = pd.concat([b_res['p'], f_res['p'], m_res['p']])
-        _, p_fdr = fdrcorrection(all_p)
-        b_res['p_corr'] = p_fdr[:len(b_res)]
-        f_res['p_corr'] = p_fdr[len(b_res):len(b_res)+len(f_res)]
-        m_res['p_corr'] = p_fdr[len(b_res)+len(f_res):]
-
-    # plot
-    fig, ax = plt.subplots(figsize=(6, len(i_list) * 0.5))
-    for i, pheno in enumerate(i_list):
-        # both sexes effect size
-        if pheno in b_res.index:
-            b = b_res.loc[pheno, 'b']
-            p = b_res.loc[pheno, 'p_corr']
-            ci_lo = b_res.loc[pheno, 'ci_lo']
-            ci_hi = b_res.loc[pheno, 'ci_hi']
-            if p < 0.05:
-                ax.scatter(b, i, marker='o', color='black', s=30)
-                ax.plot([ci_lo, ci_hi], [i, i], color='black', lw=1)
-            else:
-                ax.scatter(b, i, marker='o', color='white', edgecolor='black', s=30)
-                ax.plot([ci_lo, ci_hi], [i, i], color='black', lw=1, linestyle='--')
-        # female effect size
-        if pheno in f_res.index:
-            b = f_res.loc[pheno, 'b']
-            p = f_res.loc[pheno, 'p_corr']
-            ci_lo = f_res.loc[pheno, 'ci_lo']
-            ci_hi = f_res.loc[pheno, 'ci_hi']
-            if p < 0.05:
-                ax.scatter(b, i-v_offset, marker='^', color='tab:orange', s=30)
-                ax.plot([ci_lo, ci_hi], [i-v_offset, i-v_offset], color='tab:orange', lw=1)
-            else:
-                ax.scatter(b, i-v_offset, marker='^', color='white', edgecolor='tab:orange', s=30)
-                ax.plot([ci_lo, ci_hi], [i-v_offset, i-v_offset], color='tab:orange', lw=1, linestyle='--')
-        # male effect size
-        if pheno in m_res.index:
-            b = m_res.loc[pheno, 'b']
-            p = m_res.loc[pheno, 'p_corr']
-            ci_lo = m_res.loc[pheno, 'ci_lo']
-            ci_hi = m_res.loc[pheno, 'ci_hi']
-            if p < 0.05:
-                ax.scatter(b, i+v_offset, marker='s', color='tab:blue', s=26)
-                ax.plot([ci_lo, ci_hi], [i+v_offset, i+v_offset], color='tab:blue', lw=1)
-            else:
-                ax.scatter(b, i+v_offset, marker='s', color='white', edgecolor='tab:blue', s=26)
-                ax.plot([ci_lo, ci_hi], [i+v_offset, i+v_offset], color='tab:blue', lw=1, linestyle='--')
-    ax.set_yticks(range(len(i_list)))
-    if supp_fig: label_dict = SUPP_FIG_LABEL_DICT
-    else: label_dict = LABEL_DICT
-    ax.set_yticklabels([label_dict[pheno] for pheno in i_list], fontsize=12)
-    if m_type == 'ols':
-        ax.set_xlabel('Standardized \u03B2', fontsize=14)
-        ax.axvline(0, color='black', lw=1, alpha=0.6)
-        ax.set_xticks(np.arange(-0.05, 0.1, 0.05))
-        ax.set_xticklabels(np.round(np.arange(-0.05, 0.1, 0.05), 2), fontsize=12)
-    elif m_type == 'logit':
-        ax.set_xlabel('Odds ratio', fontsize=14)
-        ax.axvline(1, color='black', lw=1, alpha=0.6)
-        ax.set_xlim(0.8, 2.2)
-    ax.grid(True, linestyle='--', alpha=0.6)
-    ax.set_ylim(-0.5, len(i_list) - 0.5)
-    # legend
-    male_handle = mlines.Line2D([], [], color='tab:blue', marker='s', linestyle='None',
-                                markersize=10, label='male')
-    female_handle = mlines.Line2D([], [], color='tab:orange', marker='^', linestyle='None',
-                                markersize=10, label='female')
-    both_handle = mlines.Line2D([], [], color='black', marker='o', linestyle='None',
-                                markersize=10, label='both')
-    ax.legend(handles=[male_handle, female_handle, both_handle], loc='lower right', fontsize=12)
-
-    plt.tight_layout()
-    if supp_fig:
-        fig.savefig(f'{outdir}supp_disease_{m_type}_all_sexes.jpg', dpi=300)
-        print(f'Plot saved to {outdir}supp_disease_{m_type}_all_sexes.jpg')
-    else:
-        fig.savefig(f'{outdir}disease_{m_type}_all_sexes.jpg', dpi=300)
-        print(f'Plot saved to {outdir}disease_{m_type}_all_sexes.jpg')
-    plt.close()
 
 
-# plot showing OLS and logit effects for all sexes on same figure
-def all_combined_hbar_effects(
+# Figure 2
+def figure_2(
         b_ols_res_path,
         f_ols_res_path,
         m_ols_res_path,
@@ -400,14 +259,14 @@ def all_combined_hbar_effects(
         f_logit_res_path,
         m_logit_res_path,
         outdir,
-        fontsize=13,
-        v_offset=0.22, 
+        outname='fig2',
+        v_offset=0.22,
         signif='fdr'
         ):
     '''
-    Horizontal bars effect plots from OLS and logit for all sexes on a single figure.
-    Z-test is used to compare OLS and logit effects between sexes.
-    P-values are corrected for all tests (OLS + logit).
+    Publication version of Figure 2 as a single editable vector PDF.
+    Two panels on one figure: OLS effects (a) and logistic odds ratios (b), all sexes.
+    Z-test compares female vs male effects; p-values are FDR-corrected over OLS+logit.
     'signif' -- 'bonferroni', 'fdr' or None (uncorrected)
     '''
     # create output directory if it doesn't exist
@@ -480,8 +339,19 @@ def all_combined_hbar_effects(
         f_logit_res['p_corr'] = p_fdr[len(b_ols_res)+len(f_ols_res)+len(m_ols_res)+len(b_logit_res):len(b_ols_res)+len(f_ols_res)+len(m_ols_res)+len(b_logit_res)+len(f_logit_res)]
         m_logit_res['p_corr'] = p_fdr[len(b_ols_res)+len(f_ols_res)+len(m_ols_res)+len(b_logit_res)+len(f_logit_res):]
     
-    # plot
-    fig, ax = plt.subplots(1, 2, figsize=(10, max(len(ols_i_list), len(logit_i_list)) * 0.5))
+    # publication styling
+    mm = 1 / 25.4
+    axes_fs, legend_fs, letter_fs = 7, 7, 8
+    s_both, s_female, s_male = 11, 11, 10
+    lw = 0.6                 # CI / reference line width
+    edge_lw = 0.7            # hollow (non-significant) marker outline
+    fill_edge_lw = 0.7       # filled (significant) marker outline
+    spine_lw = 0.5           # subplot contour width
+    fig_w_mm, fig_h_mm = 180, 185
+    letter_x, letter_y = -0.35, 1.01  # panel-letter position (left of y-tick labels)
+
+    # plot at fixed physical size
+    fig, ax = plt.subplots(1, 2, figsize=(fig_w_mm * mm, fig_h_mm * mm))
 
     # OLS subplot
     for i, pheno in enumerate(ols_i_list):
@@ -494,16 +364,16 @@ def all_combined_hbar_effects(
             ci_lo = b_ols_res.loc[pheno, 'ci_lo']
             ci_hi = b_ols_res.loc[pheno, 'ci_hi']
             if p < 0.05:
-                ax[0].scatter(b, i, marker='o', color='black', s=30)
-                ax[0].plot([ci_lo, ci_hi], [i, i], color='black', lw=1)
+                ax[0].scatter(b, i, marker='o', color='black', s=s_both, linewidths=fill_edge_lw)
+                ax[0].plot([ci_lo, ci_hi], [i, i], color='black', lw=lw)
             else:
-                ax[0].scatter(b, i, marker='o', color='white', edgecolor='black', s=30)
-                ax[0].plot([ci_lo, ci_hi], [i, i], color='black', lw=1, linestyle='--')
+                ax[0].scatter(b, i, marker='o', color='white', edgecolor='black', s=s_both, linewidths=edge_lw)
+                ax[0].plot([ci_lo, ci_hi], [i, i], color='black', lw=lw, linestyle='--')
             # asterisk and vertical dashed line if z-test significant
             if pheno in z_res.index and z_res.loc[pheno, 'p'] < 0.05:
                 h_offset = 0.06 if b < -0.02 else 0.04
-                ax[0].text(b+h_offset, i-0.1, '*', fontsize=fontsize, color='black', ha='left', va='center')#, fontweight='bold')
-                ax[0].plot([b+h_offset-0.004, b+h_offset-0.004], [i-0.3, i+0.3], color='black', lw=1, linestyle='--', alpha=0.5)
+                ax[0].text(b+h_offset, i-0.1, '*', fontsize=axes_fs*1.5, color='black', ha='left', va='center')
+                ax[0].plot([b+h_offset-0.004, b+h_offset-0.004], [i-0.3, i+0.3], color='black', lw=lw, linestyle='--', alpha=0.5)
         else:
             sex_specific_pheno = True
         # female effect size
@@ -515,11 +385,11 @@ def all_combined_hbar_effects(
             if sex_specific_pheno: offset = 0 # no vertical offset for sex-specific phenotypes
             else: offset = v_offset
             if p < 0.05:
-                ax[0].scatter(b, i-offset, marker='^', color='tab:orange', s=32)
-                ax[0].plot([ci_lo, ci_hi], [i-offset, i-offset], color='tab:orange', lw=1)
+                ax[0].scatter(b, i-offset, marker='^', color='tab:orange', s=s_female, linewidths=fill_edge_lw)
+                ax[0].plot([ci_lo, ci_hi], [i-offset, i-offset], color='tab:orange', lw=lw)
             else:
-                ax[0].scatter(b, i-offset, marker='^', color='white', edgecolor='tab:orange', s=32)
-                ax[0].plot([ci_lo, ci_hi], [i-offset, i-offset], color='tab:orange', lw=1, linestyle='--')
+                ax[0].scatter(b, i-offset, marker='^', color='white', edgecolor='tab:orange', s=s_female, linewidths=edge_lw)
+                ax[0].plot([ci_lo, ci_hi], [i-offset, i-offset], color='tab:orange', lw=lw, linestyle='--')
         # male effect size
         if pheno in m_ols_res.index:
             b = m_ols_res.loc[pheno, 'b']
@@ -529,19 +399,21 @@ def all_combined_hbar_effects(
             if sex_specific_pheno: offset = 0 # no vertical offset for sex-specific phenotypes
             else: offset = v_offset
             if p < 0.05:
-                ax[0].scatter(b, i+offset, marker='s', color='tab:blue', s=26)
-                ax[0].plot([ci_lo, ci_hi], [i+offset, i+offset], color='tab:blue', lw=1)
+                ax[0].scatter(b, i+offset, marker='s', color='tab:blue', s=s_male, linewidths=fill_edge_lw)
+                ax[0].plot([ci_lo, ci_hi], [i+offset, i+offset], color='tab:blue', lw=lw)
             else:
-                ax[0].scatter(b, i+offset, marker='s', color='white', edgecolor='tab:blue', s=26)
-                ax[0].plot([ci_lo, ci_hi], [i+offset, i+offset], color='tab:blue', lw=1, linestyle='--')
-    ax[0].set_xlabel('Standardized \u03B2', fontsize=fontsize)    
+                ax[0].scatter(b, i+offset, marker='s', color='white', edgecolor='tab:blue', s=s_male, linewidths=edge_lw)
+                ax[0].plot([ci_lo, ci_hi], [i+offset, i+offset], color='tab:blue', lw=lw, linestyle='--')
+    ax[0].set_xlabel('Standardized \u03B2', fontsize=axes_fs)
     ax[0].set_xticks(np.arange(-0.05, 0.1, 0.05))
-    ax[0].set_xticklabels(np.round(np.arange(-0.05, 0.1, 0.05), 2), fontsize=fontsize)
+    ax[0].set_xticklabels(np.round(np.arange(-0.05, 0.1, 0.05), 2), fontsize=axes_fs)
     ax[0].set_yticks(range(len(ols_i_list)))
-    ax[0].set_yticklabels([LABEL_DICT[pheno] for pheno in ols_i_list], fontsize=fontsize)
-    ax[0].axvline(0, color='black', lw=1, alpha=0.6)
+    ax[0].set_yticklabels([LABEL_DICT[pheno] for pheno in ols_i_list], fontsize=axes_fs)
+    ax[0].axvline(0, color='black', lw=lw, alpha=0.6)
     ax[0].set_ylim(-0.5, len(ols_i_list) - 0.5)
     ax[0].grid(True, linestyle='--', alpha=0.6)
+    ax[0].tick_params(width=spine_lw)
+    ax[0].text(letter_x, letter_y, 'a', transform=ax[0].transAxes, fontsize=letter_fs, fontweight='bold', va='top', ha='left')
 
     # logit subplot
     for i, pheno in enumerate(logit_i_list):
@@ -554,16 +426,16 @@ def all_combined_hbar_effects(
             ci_lo = b_logit_res.loc[pheno, 'ci_lo']
             ci_hi = b_logit_res.loc[pheno, 'ci_hi']
             if p < 0.05:
-                ax[1].scatter(b, i, marker='o', color='black', s=30)
-                ax[1].plot([ci_lo, ci_hi], [i, i], color='black', lw=1)
+                ax[1].scatter(b, i, marker='o', color='black', s=s_both, linewidths=fill_edge_lw)
+                ax[1].plot([ci_lo, ci_hi], [i, i], color='black', lw=lw)
             else:
-                ax[1].scatter(b, i, marker='o', color='white', edgecolor='black', s=30)
-                ax[1].plot([ci_lo, ci_hi], [i, i], color='black', lw=1, linestyle='--')
+                ax[1].scatter(b, i, marker='o', color='white', edgecolor='black', s=s_both, linewidths=edge_lw)
+                ax[1].plot([ci_lo, ci_hi], [i, i], color='black', lw=lw, linestyle='--')
             # asterisk and vertical dashed line if z-test significant
             if pheno in z_res.index and z_res.loc[pheno, 'p'] < 0.05:
                 h_offset = 0.2
-                ax[1].text(b+h_offset, i-0.1, '*', fontsize=fontsize, color='black', ha='left', va='center')#, fontweight='bold')
-                ax[1].plot([b+h_offset-0.03, b+h_offset-0.03], [i-0.3, i+0.3], color='black', lw=1, linestyle='--', alpha=0.5)
+                ax[1].text(b+h_offset, i-0.1, '*', fontsize=axes_fs*1.5, color='black', ha='left', va='center')
+                ax[1].plot([b+h_offset-0.03, b+h_offset-0.03], [i-0.3, i+0.3], color='black', lw=lw, linestyle='--', alpha=0.5)
         else:
             sex_specific_pheno = True
         # female effect size
@@ -575,11 +447,11 @@ def all_combined_hbar_effects(
             if sex_specific_pheno: offset = 0 # no vertical offset for sex-specific phenotypes
             else: offset = v_offset
             if p < 0.05:
-                ax[1].scatter(b, i-offset, marker='^', color='tab:orange', s=32)
-                ax[1].plot([ci_lo, ci_hi], [i-offset, i-offset], color='tab:orange', lw=1)
+                ax[1].scatter(b, i-offset, marker='^', color='tab:orange', s=s_female, linewidths=fill_edge_lw)
+                ax[1].plot([ci_lo, ci_hi], [i-offset, i-offset], color='tab:orange', lw=lw)
             else:
-                ax[1].scatter(b, i-offset, marker='^', color='white', edgecolor='tab:orange', s=32)
-                ax[1].plot([ci_lo, ci_hi], [i-offset, i-offset], color='tab:orange', lw=1, linestyle='--')
+                ax[1].scatter(b, i-offset, marker='^', color='white', edgecolor='tab:orange', s=s_female, linewidths=edge_lw)
+                ax[1].plot([ci_lo, ci_hi], [i-offset, i-offset], color='tab:orange', lw=lw, linestyle='--')
         # male effect size
         if pheno in m_logit_res.index:
             b = m_logit_res.loc[pheno, 'b']
@@ -589,32 +461,41 @@ def all_combined_hbar_effects(
             if sex_specific_pheno: offset = 0 # no vertical offset for sex-specific phenotypes
             else: offset = v_offset
             if p < 0.05:
-                ax[1].scatter(b, i+offset, marker='s', color='tab:blue', s=26)
-                ax[1].plot([ci_lo, ci_hi], [i+offset, i+offset], color='tab:blue', lw=1)
+                ax[1].scatter(b, i+offset, marker='s', color='tab:blue', s=s_male, linewidths=fill_edge_lw)
+                ax[1].plot([ci_lo, ci_hi], [i+offset, i+offset], color='tab:blue', lw=lw)
             else:
-                ax[1].scatter(b, i+offset, marker='s', color='white', edgecolor='tab:blue', s=26)
-                ax[1].plot([ci_lo, ci_hi], [i+offset, i+offset], color='tab:blue', lw=1, linestyle='--')
-    ax[1].set_xlabel('Odds ratio', fontsize=fontsize)
+                ax[1].scatter(b, i+offset, marker='s', color='white', edgecolor='tab:blue', s=s_male, linewidths=edge_lw)
+                ax[1].plot([ci_lo, ci_hi], [i+offset, i+offset], color='tab:blue', lw=lw, linestyle='--')
+    ax[1].set_xlabel('Odds ratio', fontsize=axes_fs)
     ax[1].set_xticks(np.arange(1, 2.5, 0.5))
-    ax[1].set_xticklabels(np.round(np.arange(1, 2.5, 0.5), 1), fontsize=fontsize) 
+    ax[1].set_xticklabels(np.round(np.arange(1, 2.5, 0.5), 1), fontsize=axes_fs)
     ax[1].set_yticks(range(len(logit_i_list)))
-    ax[1].set_yticklabels([LABEL_DICT[pheno] for pheno in logit_i_list], fontsize=fontsize)
-    ax[1].axvline(1, color='black', lw=1, alpha=0.6)
-    ax[1].set_xlim(0.8, 2.2)
+    ax[1].set_yticklabels([LABEL_DICT[pheno] for pheno in logit_i_list], fontsize=axes_fs)
+    ax[1].axvline(1, color='black', lw=lw, alpha=0.6)
+    ax[1].set_xlim(0.8, 2.3)
     ax[1].set_ylim(-0.5, len(logit_i_list) - 0.5)
     ax[1].grid(True, linestyle='--', alpha=0.6)
+    ax[1].tick_params(width=spine_lw)
+    ax[1].text(letter_x, letter_y, 'b', transform=ax[1].transAxes, fontsize=letter_fs, fontweight='bold', va='top', ha='left')
+    # thinner subplot contour (axes spines)
+    for panel_ax in ax:
+        for spine in panel_ax.spines.values():
+            spine.set_linewidth(spine_lw)
+
     # legend for colors and significance markers
-    male_sig = mlines.Line2D([], [], color='tab:blue', marker='s', linestyle='-', markersize=7, label=r'Male $p_{FDR}$<0.05')
-    female_sig = mlines.Line2D([], [], color='tab:orange', marker='^', linestyle='-', markersize=8, label=r'Female $p_{FDR}$<0.05')
-    both_sig = mlines.Line2D([], [], color='black', marker='o', linestyle='-', markersize=8, label=r'Combined $p_{FDR}$<0.05')
-    male_nonsig = mlines.Line2D([], [], color='tab:blue', marker='s', linestyle='--', markerfacecolor='none', markersize=7, label=r'Male $p_{FDR}$≥0.05')
-    female_nonsig = mlines.Line2D([], [], color='tab:orange', marker='^', linestyle='--', markerfacecolor='none', markersize=8, label=r'Female $p_{FDR}$≥0.05')
-    both_nonsig = mlines.Line2D([], [], color='black', marker='o', linestyle='--', markerfacecolor='none', markersize=8, label=r'Combined $p_{FDR}$≥0.05')
-    asterisk = mpatches.Patch(color='none', label=r'* Z-test $p$<0.05')
-    fig.legend(handles=[male_sig, female_sig, both_sig, male_nonsig, female_nonsig, both_nonsig, asterisk], loc='lower right', bbox_to_anchor=(0.99, 0.055), frameon=True, fontsize=11)
+    male_sig = mlines.Line2D([], [], color='tab:blue', marker='s', linestyle='-', markeredgewidth=fill_edge_lw, linewidth=lw, markersize=2.8, label=r'Male $p_{FDR}$<0.05')
+    female_sig = mlines.Line2D([], [], color='tab:orange', marker='^', linestyle='-', markeredgewidth=fill_edge_lw, linewidth=lw, markersize=3, label=r'Female $p_{FDR}$<0.05')
+    both_sig = mlines.Line2D([], [], color='black', marker='o', linestyle='-', markeredgewidth=fill_edge_lw, linewidth=lw, markersize=3, label=r'Combined $p_{FDR}$<0.05')
+    male_nonsig = mlines.Line2D([], [], color='tab:blue', marker='s', linestyle='--', markerfacecolor='none', markeredgewidth=edge_lw, linewidth=lw, markersize=2.8, label=r'Male $p_{FDR}$≥0.05')
+    female_nonsig = mlines.Line2D([], [], color='tab:orange', marker='^', linestyle='--', markerfacecolor='none', markeredgewidth=edge_lw, linewidth=lw, markersize=3, label=r'Female $p_{FDR}$≥0.05')
+    both_nonsig = mlines.Line2D([], [], color='black', marker='o', linestyle='--', markerfacecolor='none', markeredgewidth=edge_lw, linewidth=lw, markersize=3, label=r'Combined $p_{FDR}$≥0.05')
+    asterisk = mlines.Line2D([], [], linestyle='None', marker='None', label=r'Z-test $p$<0.05')
+    fig.legend(handles=[male_sig, female_sig, both_sig, male_nonsig, female_nonsig, both_nonsig, asterisk],
+               handler_map={asterisk: _AsteriskHandler(1.7 * legend_fs)},
+               loc='lower right', bbox_to_anchor=(0.98, 0.068), frameon=True, fontsize=legend_fs)
     plt.tight_layout()
-    fig.savefig(f'{outdir}ols_logit_effects_hbar.jpg', dpi=300)
-    print(f'Plot saved to {outdir}ols_logit_effects_hbar.jpg')
+    fig.savefig(f'{outdir}{outname}.pdf')
+    print(f'Figure 2 saved to {outdir}{outname}.pdf')
     # save corrected p-values from the 3 sex groups
     fdr_df = pd.DataFrame()
     for pheno in b_ols_res.index:
@@ -842,7 +723,7 @@ def female_strat_hbar_effects(
     print(f'Plot saved to {outdir}f_strat_{outname}_ols_logit_effects_hbar.jpg')
     plt.close()
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     print('\nStart:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
     OUTDIR = './'
     DATADIR = './'
@@ -901,8 +782,8 @@ if __name__ == "__main__":
                                 f'{OUTDIR}supp_disease_ols_m2_male.csv', 
                                 'ols', 'fdr', OUTDIR, supp_fig=True)
 
-    # main figure (all sexes and ols and logit on same figure)
-    all_combined_hbar_effects(
+    # Figure 2 (all sexes and ols and logit on same figure)
+    figure_2(
         OUTDIR+'disease_ols_m2_both.csv',
         OUTDIR+'disease_ols_m2_female.csv',
         OUTDIR+'disease_ols_m2_male.csv',
