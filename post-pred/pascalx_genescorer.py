@@ -24,7 +24,7 @@ import matplotlib.pyplot as plt
 ## Download genome annotation (comment after 1st run)
 # print('Downloading genome annotation')
 # D = genome.genome()
-# D.get_ensembl_annotation(cfg.genome_dir, genetype='protein_coding, lncRNA', version='GRCh38')
+# D.get_ensembl_annotation(cfg.genome_dir, genetype='protein_coding, lncRNA', version='GRCh37')
 # print(f'Download complete for {cfg.genome_dir}')
 
 print(f'Phenotypes to score: {cfg.gwas}')
@@ -70,13 +70,18 @@ for g in cfg.gwas:
 
         # Manhattan plot
         print('Manhattan plot')
-        bonf_thresh = 0.05 / len(R[0])
-        print(f'Bonferroni threshold: {bonf_thresh}')
-        fig = plt.figure(figsize=(12,6))
-        Scorer.plot_Manhattan(R[0], sigLine=bonf_thresh, logsigThreshold=-1*np.log10(bonf_thresh), labelSig=True)
-        fig.savefig(f'{cfg.plot_dir}{g}{cfg.out_sfx}__manhattan.png')
-        plt.close()
-        print(f'Manhattan plot saved to {cfg.plot_dir}{g}{cfg.out_sfx}__genescorer_manhattan.png')
+        if len(R[0]) == 0:
+            print(f'No genes found for {g}, skipping Manhattan plot and output saving')
+            print('End:', datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), '\n')
+            continue
+        else:
+            bonf_thresh = 0.05 / len(R[0])
+            print(f'Bonferroni threshold: {bonf_thresh}')
+            fig = plt.figure(figsize=(15,6))
+            Scorer.plot_Manhattan(R[0], sigLine=bonf_thresh, logsigThreshold=-1*np.log10(bonf_thresh), labelSig=True)
+            fig.savefig(f'{cfg.plot_dir}{g}{cfg.out_sfx}__manhattan.png')
+            plt.close()
+            print(f'Manhattan plot saved to {cfg.plot_dir}{g}{cfg.out_sfx}__genescorer_manhattan.png')
 
         # Save output
         print('Saving output')
