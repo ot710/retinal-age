@@ -9,7 +9,7 @@
 #   - Arial font (fontconfig substitutes Liberation Sans if Arial absent)
 #   - axes / ticks 7 pt, gene labels 5 pt plain, panel letters a/b bold 8 pt
 #   - figure size 180 x 150 mm
-#   - dense SNP scatter rasterised (ggrastr, 300 dpi) so the PDF stays small
+#   - dense SNP scatter rasterised (ggrastr, 600 dpi) so the PDF stays small
 #
 # Plot-ready SNP tables are cached to ./out/fig4_data_cache.rds after the first
 # run (reading the full sumstats is slow). Delete that file to force a reload.
@@ -38,7 +38,7 @@ gene_fs      <- 5         # gene annotation labels (pt)
 letter_fs    <- 8         # panel letters a / b (pt, bold)
 line_lw      <- 0.18      # axis lines / ticks (~0.5 pt, in mm)
 repel_size   <- gene_fs / .pt
-raster_dpi   <- 300
+raster_dpi   <- 600
 point_size   <- 0.5       # SNP scatter size (mm)
 point_stroke <- 0         # no border so size alone controls the marker
 segment_col  <- "grey35"  # gene–SNP leader lines
@@ -286,7 +286,7 @@ p_a <- ggplot() +
   geom_text_repel(
     data = Gene_SNPs_m, aes(x = adjusted_pos, y = Log2P, label = Gene),
     size = repel_size, color = "black", fontface = "plain", family = base_family,
-    direction = "both", nudge_y = 2.5,
+    direction = "both", nudge_y = 2.7,
     box.padding = 0.8, point.padding = 0.5,
     segment.size = 0.1, segment.colour = segment_col,
     force = 2, max.overlaps = Inf, min.segment.length = 0.1
