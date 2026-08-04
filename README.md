@@ -26,6 +26,7 @@ In `post-pred/`:
 - `disease_data_prep.py` and `rap_disease_data_prep.py` prepare the data for analysis on the local server and the UKB-RAP respectively  
 - `disease_assoc.py` and `rap_disease_assoc.py` run the disease association on the local server and the UKB-RAP respectively  
 - `surv_analysis.R` and `rap_surv_analysis.R` run the survival analysis on the local server and the UKB-RAP respectively  
+- `plot_surv_results.py` creates a similar plot to disease associations but for survival analysis results. 
 
 ### 6. Model saliency and attention mapping
 In `from-images/retfound/`:  
