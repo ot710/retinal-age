@@ -15,6 +15,7 @@ logs/
 *.err
 *.pdf
 *.csv
+*.pkl
 tutorial5/
 cifar-10-batches-py/
 cifar-10-python.tar.gz
