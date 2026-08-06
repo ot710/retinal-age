@@ -1,5 +1,14 @@
 # Adapted from a script by Dennis Bontempi, this script runs survival analysis.
-# Outputs: Kaplan-Meier curves, Cox proportional hazards models, and histograms of the risk score.
+# Analyses and outputs:
+# - Kaplan-Meier curves
+# - Histograms of the risk score
+# - Univariate Cox proportional hazards models
+# - Multivariate Cox proportional hazards models
+# - Likelihood ratio test comparing models with and without RAG
+# - C-index comparison between models with and without RAG
+# - Comparison between RAG and covariates (relative contribution)
+# - Stratified analysis by age and menopause status
+# - Framingham risk score (FRS) and retinal FRS - not used right now
 
 suppressMessages(library(survival))
 suppressMessages(library(survminer))
@@ -67,17 +76,6 @@ cox_covars_b <- "sex_m + age_z + height_z + ethnicity_w + townsend_z + income_ca
 cox_covars_f <- "age_z + height_z + ethnicity_w + townsend_z + income_cat + edu_cat + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
 cox_covars_m <- "age_z + height_z + ethnicity_w + townsend_z + income_cat + edu_cat + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
 OUT_NAME = "surv_full_cov_results"
-
-# # Same as Dennis
-# cox_covars_b <- "sex_m + age_z + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
-# cox_covars_f <- "age_z + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
-# cox_covars_m <- "age_z + sbp_z + hdl_z + diabetes + bmi_z + smoking_status + cholesterol_z + med_bp"
-
-# # Minimal set of covariates (age and sex)
-# cox_covars_b <- "sex_m + age_z"
-# cox_covars_f <- "age_z"
-# cox_covars_m <- "age_z"
-# OUT_NAME = "surv_mini_cov_results"
 
 print("Analysis with covariates:")
 print(paste("Both sexes:", cox_covars_b))
