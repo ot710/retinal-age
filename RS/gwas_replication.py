@@ -2,7 +2,7 @@
 GWAS replication analysis: UK Biobank lead SNPs/genes vs Rotterdam Study.
 
 Bash command:
-python3.8 -u gwas_replication.py
+nice nohup python3.8 -u gwas_replication.py >> ./out/gwas_replication.out &
 '''
 
 import os
