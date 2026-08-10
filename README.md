@@ -43,7 +43,7 @@ In `from-images/retfound/`:
 - `copy_files.py` generates temporary folder trees for saliency maps.  
 
 The code used to generate saliency maps is [here](https://github.com/YatingPan/ocular-llm-explainability).  
-TO DO: link to attention maps code  
+The code used to generate attention maps is [here](https://github.com/SachaBors/retfound-attention-analysis).  
 
 ### 7. Correlation between model latent variables and interpretable image features (Figure 6)
 In `from-images/retfound/`:  
