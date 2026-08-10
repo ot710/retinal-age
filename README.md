@@ -1,6 +1,6 @@
 # Sex-specific retinal age project
 
-This repository contains the code used to reproduce the analyses, results, and figures reported in *Deep learning aging marker from retinal images unveils sex-specific clinical and genetic signatures* (*Nature Communications*, 2026). Scripts are organized by analysis stage below. Input data are not included: UK Biobank and Rotterdam Study data require approved access, and intermediate outputs (e.g. model checkpoints, prediction files) are produced by running the pipeline on those data.  
+This repository contains the code used to reproduce the analyses, results, and figures reported in **"Deep learning aging marker from retinal images unveils sex-specific clinical and genetic signatures"** (*Nature Communications*, 2026). Scripts are organized by analysis stage below. Input data are not included: UK Biobank and Rotterdam Study data require approved access, and intermediate outputs (e.g. model checkpoints, prediction files) are produced by running the pipeline on those data.  
 
 ### 1. Fine-tuning of [RETFound](https://github.com/ot710/RETFound_MAE) to predict age from raw (cropped) fundus images from the UK Biobank
 In `from-images/retfound/`:  
@@ -14,11 +14,12 @@ In `post-pred/`:
 
 ### 3. Model validation in the Rotterdam Study (RS)
 Age predictions were generated for RS participants based on the fine-tuned checkpoints using the `eval_only` mode in `from-images/retfound/finetune_age_continuous.py`.  
+
 In `RS/`:  
 - `Analysis RS Topcon2000` does post-processing of age predictions and male-female RAG comparison.   
 
 ### 4. Genome-wide association study (GWAS) of RAG
-GWAS was performed using [Regenie](https://rgcgithub.github.io/regenie/) and heritability was estimated using [GREML](https://github.com/devlaming/mgreml).  
+GWAS was performed using [Regenie](https://rgcgithub.github.io/regenie/) and heritability was estimated using [GREML](https://yanglab.westlake.edu.cn/software/gcta/#Overview).  
 
 In `post-pred/`:  
 - `gwas_phenofiles.py` prepares the phenofile and covariate file for Regenie.  
@@ -52,4 +53,4 @@ In `post-pred/`:
 - `compute_img_rgb.py` computes the mean and standard deviation of RGB channels in fundus images.  
 - `latent_tif_corr.py` computes pairwise correlation between latents and image features.  
 
-Extended and exploratory analyses that were not included in the paper are available on the [`extended-analyses`](https://github.com/ot710/retinal-age/tree/extended-analyses) branch.
+NOTE: Extended and exploratory analyses that were not included in the paper are available on the [`extended-analyses`](https://github.com/ot710/retinal-age/tree/extended-analyses) branch.
