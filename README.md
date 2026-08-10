@@ -1,43 +1,36 @@
-# Sex-specific retinal age project
+# Sex-specific retinal age project - extended analyses
 
-### 1. Fine-tuning of [RETFound](https://github.com/rmaphoh/RETFound_MAE) to predict age from raw (cropped) fundus images from the UK Biobank
+This branch contains extended and exploratory analyses that were not included in the published paper. Scripts are organized by topic below. Code used for the paper is on the [`main`](https://github.com/ot710/retinal-age/tree/main) branch.
+
+### 1. Age prediction from image-derived phenotypes (IDPs)
+Age is predicted from RETFound latent variables (LVs) (all 1024 or subsets of principal components) or from explicit vascular IDPs (the full set or 17 main traits).  
+In `from-idps/`:  
+- `data_preprocessing.py` merges covariates, target, and IDPs, then train-test splits, z-scores, and saves the preprocessed data.  
+- `elasticnet_run.py` fits ElasticNet models; `quick_run.sh` runs the ElasticNet pipeline.  
+- `xgb_run.py` fits XGBoost models.  
+- `plot_true_pred.py` plots chronological age against predicted age for each method.  
+
+### 2. Age prediction from retinal images
+In `from-images/cnn/`:  
+- `test_notebook.ipynb` tests ResNet50 on fundus images; preliminary accuracy was lower than RETFound (ViT architecture), so this approach was not pursued further.  
+
+In `from-images/retfound-green/`:  
+- `finetune_age_continuous.py` fine-tunes RETFound-Green for age prediction; accuracy was lower than with RETFound-MAE, so this approach was not pursued further.  
+
 In `from-images/retfound/`:  
-- `finetune_age_continuous.py`, linked to `config.py`, trains combined, female, and male models  
+- `ukb_make_tree.py` creates the data folder tree for the original RETFound classification task (early tests with age-class prediction).  
+- `LR_latent_compare.ipynb` compares RETFound LVs from left, right, and left-flipped eyes, and identifies LVs that strongly separate left and right eyes.  
+- `latent_compare.py` compares RETFound LVs in participants with and without cataract surgery, and compares age–LVs correlations across training, validation, and test samples.  
 
-### 2. Post-processing of age predictions
+### 3. Additional genetic analyses
 In `post-pred/`:  
-- `merge_pred.py` merges predictions from the five test folds of each model, averages left and right eye predictions, and computes retinal age gap (RAG) for all subjects  
-- `correct_age_bias.py` applies correction for regression-to-the-mean bias  
-- `compare_sexes_delta.py` compares male to female RAG  
+- `ldsc_h2.sh` estimates retinal age gap (RAG) heritability using LD score regression (later replaced by GREML, which gave more precise estimates).  
+- `pascalx_pathway.py`, linked to `pascalx_config.py`, runs PascalX pathway analysis; `pascalx_results.py` extracts significant pathways from the raw outputs. Pathway analysis was not completed: the appropriate gene-set annotation still needs to be chosen.  
 
-### 3. Model validation in the Rotterdam Study
-- `RS/` contains scipts used for post-processing of age predictions and male-female RAG comparison  
-- TO DO: add the script used to obtain age predictions from model checkpoints  
+### 4. Rotterdam Study model validation
+In `RS/`:  
+- `exposure.ipynb` and `image_intensity.ipynb` explore exposure parameters and image intensity in the Rotterdam Study dataset.  
 
-### 4. GWAS of RAG
+### 5. Miscellaneous
 In `post-pred/`:  
-- `gwas_phenofiles.py` prepares the phenofile and covariate file for Regenie
-- `compare_sexes_effects.py` compares female to male RAG heritability with a z-test
-
-TO DO: link to GWAS, GREML, and PascalX analysis code  
-
-### 5. Disease association and survival analysis
-In `post-pred/`:  
-- `disease_data_prep.py` and `rap_disease_data_prep.py` prepare the data for analysis on the local server and the UKB-RAP respectively  
-- `disease_assoc.py` and `rap_disease_assoc.py` run the disease association on the local server and the UKB-RAP respectively  
-- `surv_analysis.R` and `rap_surv_analysis.R` run the survival analysis on the local server and the UKB-RAP respectively  
-- `plot_surv_results.py` creates a similar plot to disease associations but for survival analysis results. 
-
-### 6. Model saliency and attention mapping
-In `from-images/retfound/`:  
-- `copy_files.py` generates temporary folder trees for saliency maps
-
-The code to generate saliency maps is [here](https://github.com/YatingPan/ocular-llm-explainability)  
-TO DO: link to attention maps code  
-
-### 7. Correlation between model latent variables and interpretable image features
-In `from-images/retfound/`:  
-- `latent_extract.py` extracts the model latent variables for individual images  
-
-In `post-pred/`:  
-- `latent_tif_corr.py` computes pairwise correlation between latents and image features  
+- `plot_surv_results_retfit.py` assesses the relative contribution of RetFit, an additional phenotype, to disease outcomes, and compares it to RAG.  
