@@ -1,4 +1,4 @@
-# 1. RETFound fine-tuning (finetune_age_continuous.py, latent_extract.py, RS/exposure.ipynb)
+# 1. RETFound fine-tuning
 numpy=1.19.5
 pandas=1.1.5
 scipy=1.5.2
@@ -9,7 +9,7 @@ timm=0.3.2
 pillow=8.3.1
 RETFound_MAE=v1.0
 
-# 2. Post-processing of age predictions (merge_pred.py, correct_age_bias.py, plot_surv_results.py)
+# 2. Post-processing of age predictions (merge_pred.py, correct_age_bias.py)
 numpy=1.19.5
 pandas=1.1.5
 scipy=1.7.3
@@ -26,18 +26,34 @@ matplotlib=3.7.5
 seaborn=0.13.2
 statsmodels=0.14.1
 
-# 3. Rotterdam Study validation (RS/Analysis RS Topcon2000.ipynb)
+# 3. Rotterdam Study model validation
 numpy=1.24.2
 pandas=2.0.0
 scipy=1.10.1
 matplotlib=3.7.5
 scikit-learn=1.3.2
 
-# 4. GWAS of RAG (gwas_phenofiles.py, compare_sexes_effects.py)
+# 4. GWAS of RAG (gwas_phenofiles.py, compare_sexes_effects.py, pascalx_genescorer.py, gwas_replication.py)
 numpy=1.24.2
 pandas=2.0.0
+matplotlib=3.7.5
+seaborn=0.13.2
+adjustText=1.3.0
 scipy=1.10.1
 regenie=4.1
+pascalx=0.0.3
+
+# 4. GWAS of RAG (combined_manhattan_miami_fig.R)
+data.table=1.16.4
+ggplot2=3.5.1
+dplyr=1.1.4
+scales=1.3.0
+ggrepel=0.9.6
+purrr=1.0.2
+rlang=1.1.4
+yaml=2.3.10
+patchwork=1.3.0
+ggrastr=1.0.2
 
 # 5. Disease association and survival analysis (rap_disease_data_prep.py, rap_disease_assoc.py, plot_surv_results.py)
 numpy=1.19.5
