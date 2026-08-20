@@ -1,6 +1,6 @@
 # Sex-specific retinal age project
 
-This repository contains the code used to reproduce the analyses, results, and figures reported in **"Deep learning aging marker from retinal images unveils sex-specific clinical and genetic signatures"** (*Nature Communications*, 2026). Scripts are organized by analysis stage below. Input data are not included: UK Biobank and Rotterdam Study data require approved access, and intermediate outputs (e.g. model checkpoints, prediction files) are produced by running the pipeline on those data.  
+This repository contains the code used to reproduce the analyses, results, and figures reported in **"Deep learning aging marker from retinal images unveils sex-specific clinical and genetic signatures"** (*Nature Communications*, 2026, https://doi.org/10.1038/s41467-026-77102-1). Scripts are organized by analysis stage below. Input data are not included: UK Biobank and Rotterdam Study data require approved access, and intermediate outputs (e.g. model checkpoints, prediction files) are produced by running the pipeline on those data.  
 
 ### 1. Fine-tuning of [RETFound](https://github.com/ot710/RETFound_MAE) to predict age from raw (cropped) fundus images from the UK Biobank
 In `from-images/retfound/`:  
